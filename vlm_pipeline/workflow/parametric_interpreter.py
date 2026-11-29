@@ -37,12 +37,28 @@ class DeterministicParametricInterpreter:
 
     @classmethod
     def _detect_part_type(cls, text: str) -> Optional[str]:
-        """Detects primary mechanical archetype from user prompt."""
+        """Detects primary mechanical archetype or geometric primitive from user prompt."""
+        if any(w in text for w in ["wedge", "ramp", "incline"]):
+            return "wedge_ramp_primitive"
+        if any(w in text for w in ["tube", "pipe", "sleeve", "bushing", "hollow cylinder"]):
+            return "tube_primitive"
+        if any(w in text for w in ["cylinder", "rod", "pin", "round column", "disk", "disc"]):
+            return "cylinder_primitive"
+        if any(w in text for w in ["cone", "frustum", "funnel", "nozzle"]):
+            return "cone_frustum_primitive"
+        if any(w in text for w in ["prism", "hex pillar", "hexagon", "octagon", "polygonal"]):
+            return "polygon_prism"
+        if any(w in text for w in ["loft", "tapered block", "transition block"]):
+            return "tapered_loft_block"
+        if any(w in text for w in ["arc", "curved rib", "sector wall"]):
+            return "curved_arc_rib"
+        if any(w in text for w in ["box", "cube", "block", "brick", "cuboid"]):
+            return "box_primitive"
         if any(w in text for w in ["gear", "spur gear", "pinion", "sprocket"]):
             return "involute_spur_gear"
         if any(w in text for w in ["bracket", "l-bracket", "l bracket", "angle brace", "corner bracket"]):
             return "structural_l_bracket"
-        if any(w in text for w in ["box", "enclosure", "housing", "case", "chassis"]):
+        if any(w in text for w in ["enclosure", "housing", "case", "chassis"]):
             return "enclosure_shell_box"
         if any(w in text for w in ["airplane", "aeroplane", "plane", "toy plane", "glider"]):
             return "toy_aeroplane"
@@ -68,16 +84,19 @@ class DeterministicParametricInterpreter:
                 dims["dim2"] = float(match_2d.group(2))
 
         # 2. Named dimensions with strict word boundaries
-        m_w = re.search(r"\b(?:width|w)\b\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)", text)
+        m_w = re.search(r"(\d+(?:\.\d+)?)\s*(?:mm)?\s*(?:width|wide)\b", text) or re.search(r"\b(?:width|w)\b\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)", text)
         if m_w: dims["width"] = float(m_w.group(1))
 
-        m_d = re.search(r"\b(?:depth|length|len)\b\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)", text)
+        m_d = re.search(r"(\d+(?:\.\d+)?)\s*(?:mm)?\s*(?:depth|length|long)\b", text) or re.search(r"\b(?:depth|length|len)\b\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)", text)
         if m_d: dims["depth"] = float(m_d.group(1))
 
-        m_t = re.search(r"\b(?:thickness|thick|height)\b\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)", text)
+        m_t = re.search(r"(\d+(?:\.\d+)?)\s*(?:mm)?\s*(?:thickness|thick|height|tall|high)\b", text) or re.search(r"\b(?:thickness|thick|height|tall)\b\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)", text)
         if m_t: dims["thickness"] = float(m_t.group(1))
 
-        m_r = re.search(r"\b(?:radius|fillet|corner|round)\b\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)", text)
+        m_dia = re.search(r"(\d+(?:\.\d+)?)\s*(?:mm)?\s*(?:dia|diameter)\b", text) or re.search(r"\b(?:dia|diameter)\b\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)", text)
+        if m_dia: dims["diameter"] = float(m_dia.group(1))
+
+        m_r = re.search(r"(\d+(?:\.\d+)?)\s*(?:mm)?\s*(?:radius|fillet|corner|round)\b", text) or re.search(r"\b(?:radius|fillet|corner|round)\b\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)", text)
         if m_r: dims["corner_radius"] = float(m_r.group(1))
 
         m_teeth = re.search(r"(\d+)\s*(?:teeth|tooth|\bt\b)", text)
@@ -259,7 +278,163 @@ class DeterministicParametricInterpreter:
             return plan, reply
 
         # -------------------------------------------------------------
-        # 5. MOUNTING PLATE (DEFAULT)
+        # 5. BOX / CUBOID PRIMITIVE
+        # -------------------------------------------------------------
+        elif part_type == "box_primitive":
+            length = dims.get("dim1", dims.get("length", 60.0))
+            width = dims.get("dim2", dims.get("width", 40.0))
+            height = dims.get("dim3", dims.get("thickness", dims.get("height", 20.0)))
+            r_c = dims.get("corner_radius", 0.0)
+            chamfer = 1.0 if ("bevel" in text or "chamfer" in text) else 0.0
+
+            plan = AssemblyPlan(
+                part_name=f"box_block_{int(length)}x{int(width)}x{int(height)}mm",
+                description=f"Parametric solid rectangular box block ({length}x{width}x{height}mm)",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="box_body",
+                        component_type="box_primitive",
+                        operation="BASE",
+                        parameters={
+                            "length_x": length,
+                            "width_y": width,
+                            "height_z": height,
+                            "corner_radius": r_c,
+                            "chamfer_size": chamfer
+                        },
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Solid block ({length} × {width} × {height} mm) with {r_c}mm fillets and {chamfer}mm edge bevels."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 6. CYLINDER / ROD PRIMITIVE
+        # -------------------------------------------------------------
+        elif part_type == "cylinder_primitive":
+            dia = dims.get("diameter", dims.get("dim1", dims.get("bore_dia", dims.get("width", 30.0))))
+            height = dims.get("height", dims.get("thickness", dims.get("dim2", 40.0)))
+            chamfer = 1.0 if ("bevel" in text or "chamfer" in text) else 0.0
+
+            plan = AssemblyPlan(
+                part_name=f"cylinder_{int(dia)}dia_{int(height)}mm",
+                description=f"Parametric solid cylinder ({dia}mm dia, {height}mm height)",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="cylinder_body",
+                        component_type="cylinder_primitive",
+                        operation="BASE",
+                        parameters={
+                            "diameter": dia,
+                            "height_z": height,
+                            "chamfer_top": chamfer,
+                            "fillet_top": 0.0
+                        },
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Solid cylinder ({dia}mm dia × {height}mm height) with top rim bevel."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 7. HOLLOW TUBE / SLEEVE PRIMITIVE
+        # -------------------------------------------------------------
+        elif part_type == "tube_primitive":
+            out_dia = dims.get("dim1", 30.0)
+            in_dia = dims.get("bore_dia", dims.get("dim2", 20.0))
+            if in_dia >= out_dia: in_dia = out_dia - 6.0
+            height = dims.get("dim3", dims.get("height", dims.get("thickness", 40.0)))
+
+            plan = AssemblyPlan(
+                part_name=f"tube_{int(out_dia)}od_{int(in_dia)}id",
+                description=f"Hollow cylindrical sleeve ({out_dia}mm OD, {in_dia}mm ID, {height}mm height)",
+                target_material="PETG",
+                components=[
+                    ComponentInstance(
+                        instance_id="tube_body",
+                        component_type="tube_primitive",
+                        operation="BASE",
+                        parameters={
+                            "outer_dia": out_dia,
+                            "inner_dia": in_dia,
+                            "height_z": height
+                        },
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Hollow tube sleeve ({out_dia}mm OD, {in_dia}mm ID × {height}mm length)."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 8. WEDGE / RAMP PRIMITIVE
+        # -------------------------------------------------------------
+        elif part_type == "wedge_ramp_primitive":
+            length = dims.get("dim1", dims.get("length", 50.0))
+            width = dims.get("dim2", dims.get("width", 30.0))
+            height = dims.get("dim3", dims.get("height", 25.0))
+
+            plan = AssemblyPlan(
+                part_name=f"wedge_ramp_{int(length)}x{int(width)}mm",
+                description=f"Triangular right-angle incline wedge ({length}x{width}x{height}mm)",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="wedge_body",
+                        component_type="wedge_ramp_primitive",
+                        operation="BASE",
+                        parameters={
+                            "length_x": length,
+                            "width_y": width,
+                            "height_z": height
+                        },
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Incline wedge ramp ({length}mm base × {width}mm width × {height}mm incline height)."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 9. TAPERED LOFT BLOCK
+        # -------------------------------------------------------------
+        elif part_type == "tapered_loft_block":
+            bot_x = dims.get("dim1", dims.get("length", 60.0))
+            bot_y = dims.get("dim2", dims.get("width", 40.0))
+            height = dims.get("dim3", dims.get("height", 30.0))
+            top_x = max(10.0, bot_x * 0.65)
+            top_y = max(10.0, bot_y * 0.65)
+
+            plan = AssemblyPlan(
+                part_name=f"tapered_loft_{int(bot_x)}x{int(bot_y)}mm",
+                description=f"Tapered loft transition block ({bot_x}x{bot_y} to {top_x}x{top_y}mm, height {height}mm)",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="loft_body",
+                        component_type="tapered_loft_block",
+                        operation="BASE",
+                        parameters={
+                            "bottom_x": bot_x,
+                            "bottom_y": bot_y,
+                            "top_x": top_x,
+                            "top_y": top_y,
+                            "height_z": height,
+                            "corner_radius": 2.0
+                        },
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Tapered loft block transitioning from {bot_x}×{bot_y}mm base to {top_x}×{top_y}mm top face across {height}mm height."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 10. MOUNTING PLATE (DEFAULT)
         # -------------------------------------------------------------
         else:
             w_x = dims.get("dim1", dims.get("width", 80.0))
@@ -467,6 +642,94 @@ class DeterministicParametricInterpreter:
                 )
             )
             changes.append(f"added NEMA {size} motor faceplate cutout")
+
+        # Add Edge Bevel / Chamfer
+        if any(w in text for w in ["bevel", "chamfer"]):
+            m_ch = re.search(r"(?:bevel|chamfer)\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)", text)
+            ch_size = float(m_ch.group(1)) if m_ch else 1.5
+            target = "vertical" if "vertical" in text else ("bottom" if "bottom" in text else "top")
+            plan.components.append(
+                ComponentInstance(
+                    instance_id="edge_bevel",
+                    component_type="edge_chamfer_bevel",
+                    operation="UNION",
+                    parameters={"chamfer_size": ch_size, "target_edges": target}
+                )
+            )
+            changes.append(f"added {ch_size}mm edge bevel on {target} edges")
+
+        # Add Edge Fillet / Radius Curve
+        if any(w in text for w in ["fillet", "round edges", "curve edges", "curved edges"]):
+            m_fil = re.search(r"(?:fillet|round|radius)\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)", text)
+            fil_r = float(m_fil.group(1)) if m_fil else 2.0
+            target = "vertical" if "vertical" in text else "top"
+            plan.components.append(
+                ComponentInstance(
+                    instance_id="edge_fillet",
+                    component_type="edge_fillet_curve",
+                    operation="UNION",
+                    parameters={"radius": fil_r, "target_edges": target}
+                )
+            )
+            changes.append(f"added {fil_r}mm edge fillet curve on {target} edges")
+
+        # Add Polar / Circular Pattern
+        if any(w in text for w in ["polar pattern", "circular pattern", "radial pattern", "radial array", "circle of holes"]):
+            plan.components.append(
+                ComponentInstance(
+                    instance_id="polar_pattern",
+                    component_type="polar_pattern_array",
+                    operation="DIFFERENCE",
+                    parameters={
+                        "count": 6,
+                        "pitch_circle_dia": 40.0,
+                        "feature_type": "hole",
+                        "feature_dia": 4.0,
+                        "feature_depth": 20.0,
+                        "angular_range_deg": 360.0
+                    }
+                )
+            )
+            changes.append("added 6-point circular radial pattern")
+
+        # Add Linear Pattern Grid
+        elif any(w in text for w in ["grid of holes", "array of holes", "linear pattern", "hole grid", "grid pattern"]) or ("pattern" in text and not any(w in text for w in ["polar", "circular", "radial"])):
+            plan.components.append(
+                ComponentInstance(
+                    instance_id="grid_pattern",
+                    component_type="linear_pattern_array",
+                    operation="DIFFERENCE",
+                    parameters={
+                        "count_x": 3,
+                        "count_y": 2,
+                        "pitch_x": 20.0,
+                        "pitch_y": 20.0,
+                        "feature_type": "hole",
+                        "feature_dia": 4.0,
+                        "feature_depth": 20.0
+                    }
+                )
+            )
+            changes.append("added 3x2 linear grid hole pattern")
+
+        # Add Stiffener Rib Array
+        if any(w in text for w in ["ribs", "stiffeners", "stiffener ribs", "rib array"]):
+            plan.components.append(
+                ComponentInstance(
+                    instance_id="stiffener_ribs",
+                    component_type="stiffener_rib_array",
+                    operation="UNION",
+                    parameters={
+                        "rib_count": 4,
+                        "rib_thickness": 2.4,
+                        "rib_height": 10.0,
+                        "spacing_mm": 15.0,
+                        "length_mm": 50.0,
+                        "orientation": "Y"
+                    }
+                )
+            )
+            changes.append("added parallel stiffener reinforcement rib array")
 
         if not changes:
             changes.append("verified physical parameters against Bambu P1S build envelope")

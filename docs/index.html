@@ -736,7 +736,7 @@
                     Standard generative 3D approaches (SDFs, NeRFs, triplane diffusion, and raw free-form LLM code generation) produce meshes full of non-manifold edges, inverted normals, floating artifacts, and unprintable thin walls. A 3D printer mainboard cannot slice visual illusions—it requires mathematically exact boundary representation (B-Rep) solids that strictly adhere to FDM additive manufacturing constraints.
                 </p>
                 <p>
-                    <strong>VLM 3D Print Pipeline</strong> bridges high-level visual understanding with rigorous mechanical engineering. Instead of asking Vision-Language Models to hallucinate raw geometry, it constrains the VLM to act as a <em>CAD Slot-Filler</em> that selects pre-validated engineering building blocks from an exhaustive catalog (fasteners, bearings, motor mounts, spur gears, brackets, and aerodynamic airframes) parameterized by real-world millimeters.
+                    <strong>VLM 3D Print Pipeline</strong> bridges high-level visual understanding with rigorous mechanical engineering. Instead of asking Vision-Language Models to hallucinate raw geometry, it constrains the VLM to act as a <em>CAD Slot-Filler</em> operating across a hierarchical mechanical grammar: from high-level functional assemblies (fasteners, bearings, motor mounts, spur gears, brackets, and aerodynamic airframes) down to foundational geometric primitives (cuboids, cylinders, tubes, wedges), atomic curves and bevels (tangential fillets, 45° chamfers, curved arc ribs, loft transitions), and repeatable patterns (Cartesian hole grids, polar PCD arrays, stiffener rib arrays) parameterized by real-world millimeters.
                 </p>
             </section>
 
@@ -877,6 +877,21 @@ vlm-print setup-slicer</code></pre>
                             </tr>
                         </thead>
                         <tbody>
+                            <tr>
+                                <td><strong>Basic Blocks</strong></td>
+                                <td>Cuboids (<code>box_primitive</code>), Cylinders & Rods (<code>cylinder_primitive</code>), Hollow Tubes & Bushings (<code>tube_primitive</code>), Incline Ramps (<code>wedge_ramp_primitive</code>), Conical Frustums (<code>cone_frustum_primitive</code>), Polygonal Prisms (<code>polygon_prism</code>)</td>
+                                <td><code>length_x</code>, <code>width_y</code>, <code>height_z</code>, <code>diameter</code>, <code>corner_radius</code>, <code>chamfer_size</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Curves & Edges</strong></td>
+                                <td>45° Edge Chamfers & Bevels (<code>edge_chamfer_bevel</code>), Tangential Radius Fillets (<code>edge_fillet_curve</code>), Curved Arc Ribs (<code>curved_arc_rib</code>), Tapered Lofts (<code>tapered_loft_block</code>)</td>
+                                <td><code>chamfer_size</code>, <code>radius</code>, <code>target_edges (top/bottom/vertical/all)</code>, <code>arc_angle_deg</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Repeatable Patterns</strong></td>
+                                <td>1D/2D Cartesian Grid Arrays (<code>linear_pattern_array</code>), Polar Radial PCD Arrays (<code>polar_pattern_array</code>), Parallel Stiffener Ribs (<code>stiffener_rib_array</code>)</td>
+                                <td><code>count_x</code>, <code>count_y</code>, <code>pitch_x</code>, <code>pitch_y</code>, <code>pitch_circle_dia</code>, <code>rib_thickness</code>, <code>spacing_mm</code></td>
+                            </tr>
                             <tr>
                                 <td><strong>Fasteners</strong></td>
                                 <td>ISO 4762 (Socket Head), ISO 7380 (Button Head), ISO 10642 (Countersunk), DIN 933 (Hex Bolt), Ruthex Heat-Set Inserts, DIN 934 Nut Traps</td>

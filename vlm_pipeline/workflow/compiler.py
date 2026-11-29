@@ -26,7 +26,63 @@ class AssemblyCompiler:
         params = base_comp.parameters
 
         # 1. Build Base Component
-        if base_comp.component_type == "mounting_plate":
+        b_type = base_comp.component_type
+        if b_type == "box_primitive":
+            part = IndustrialCADBuilder.build_box_primitive(
+                length_x=params.get("length_x", 60.0),
+                width_y=params.get("width_y", 40.0),
+                height_z=params.get("height_z", 20.0),
+                corner_radius=params.get("corner_radius", 0.0),
+                chamfer_size=params.get("chamfer_size", 0.0)
+            )
+        elif b_type == "cylinder_primitive":
+            part = IndustrialCADBuilder.build_cylinder_primitive(
+                diameter=params.get("diameter", 30.0),
+                height_z=params.get("height_z", 40.0),
+                chamfer_top=params.get("chamfer_top", 0.0),
+                fillet_top=params.get("fillet_top", 0.0)
+            )
+        elif b_type == "tube_primitive":
+            part = IndustrialCADBuilder.build_tube_primitive(
+                outer_dia=params.get("outer_dia", 30.0),
+                inner_dia=params.get("inner_dia", 20.0),
+                height_z=params.get("height_z", 40.0)
+            )
+        elif b_type == "wedge_ramp_primitive":
+            part = IndustrialCADBuilder.build_wedge_primitive(
+                length_x=params.get("length_x", 50.0),
+                width_y=params.get("width_y", 30.0),
+                height_z=params.get("height_z", 25.0)
+            )
+        elif b_type == "cone_frustum_primitive":
+            part = IndustrialCADBuilder.build_cone_frustum_primitive(
+                bottom_dia=params.get("bottom_dia", 40.0),
+                top_dia=params.get("top_dia", 20.0),
+                height_z=params.get("height_z", 30.0)
+            )
+        elif b_type == "polygon_prism":
+            part = IndustrialCADBuilder.build_polygon_prism(
+                radius=params.get("radius", 25.0),
+                sides=params.get("sides", 6),
+                height_z=params.get("height_z", 20.0)
+            )
+        elif b_type == "tapered_loft_block":
+            part = IndustrialCADBuilder.build_tapered_loft(
+                bottom_x=params.get("bottom_x", 60.0),
+                bottom_y=params.get("bottom_y", 40.0),
+                top_x=params.get("top_x", 40.0),
+                top_y=params.get("top_y", 25.0),
+                height_z=params.get("height_z", 30.0),
+                corner_radius=params.get("corner_radius", 2.0)
+            )
+        elif b_type == "curved_arc_rib":
+            part = IndustrialCADBuilder.build_curved_rib(
+                inner_radius=params.get("inner_radius", 25.0),
+                thickness=params.get("thickness", 5.0),
+                height_z=params.get("height_z", 15.0),
+                arc_angle_deg=params.get("arc_angle_deg", 90.0)
+            )
+        elif b_type == "mounting_plate":
             part = IndustrialCADBuilder.build_mounting_plate(
                 width_x=params.get("width_x", 80.0),
                 depth_y=params.get("depth_y", 60.0),
@@ -34,7 +90,7 @@ class AssemblyCompiler:
                 corner_radius=params.get("corner_radius", 0.0),
                 edge_chamfer=params.get("edge_chamfer", 0.0)
             )
-        elif base_comp.component_type == "structural_l_bracket":
+        elif b_type == "structural_l_bracket":
             part = IndustrialCADBuilder.build_l_bracket(
                 leg_1_length=params.get("leg_1_length", 30.0),
                 leg_2_length=params.get("leg_2_length", 30.0),
@@ -42,7 +98,7 @@ class AssemblyCompiler:
                 wall_thickness=params.get("wall_thickness", 4.0),
                 gusset_thickness=params.get("gusset_thickness", 3.0)
             )
-        elif base_comp.component_type in ["enclosure_shell", "enclosure_shell_box"]:
+        elif b_type in ["enclosure_shell", "enclosure_shell_box"]:
             part = IndustrialCADBuilder.build_enclosure_shell(
                 outer_length=params.get("outer_length", 100.0),
                 outer_width=params.get("outer_width", 70.0),
@@ -50,14 +106,14 @@ class AssemblyCompiler:
                 wall_thickness=params.get("wall_thickness", 2.4),
                 corner_radius=params.get("corner_radius", 4.0)
             )
-        elif base_comp.component_type == "toy_aeroplane":
+        elif b_type == "toy_aeroplane":
             part = IndustrialCADBuilder.build_toy_aeroplane(
                 fuselage_length=params.get("fuselage_length", 110.0),
                 wingspan=params.get("wingspan", 140.0),
                 wing_thickness=params.get("wing_thickness", 3.0),
                 has_propeller_mount=params.get("has_propeller_mount", True)
             )
-        elif base_comp.component_type in ["involute_spur_gear", "spur_gear"]:
+        elif b_type in ["involute_spur_gear", "spur_gear"]:
             part = IndustrialCADBuilder.build_involute_spur_gear(
                 module=params.get("module", 1.0),
                 teeth_count=params.get("teeth_count", 24),
@@ -133,6 +189,52 @@ class AssemblyCompiler:
                     diameter=p.get("diameter", 8.0),
                     length=p.get("length", 30.0),
                     position=trans
+                )
+            elif c_type == "linear_pattern_array":
+                part = IndustrialCADBuilder.add_linear_pattern_array(
+                    base_part=part,
+                    count_x=p.get("count_x", 3),
+                    count_y=p.get("count_y", 2),
+                    pitch_x=p.get("pitch_x", 20.0),
+                    pitch_y=p.get("pitch_y", 20.0),
+                    feature_type=p.get("feature_type", "hole"),
+                    feature_dia=p.get("feature_dia", 4.0),
+                    feature_depth=p.get("feature_depth", 15.0),
+                    position=trans
+                )
+            elif c_type == "polar_pattern_array":
+                part = IndustrialCADBuilder.add_polar_pattern_array(
+                    base_part=part,
+                    count=p.get("count", 6),
+                    pitch_circle_dia=p.get("pitch_circle_dia", 40.0),
+                    feature_type=p.get("feature_type", "hole"),
+                    feature_dia=p.get("feature_dia", 4.0),
+                    feature_depth=p.get("feature_depth", 15.0),
+                    angular_range_deg=p.get("angular_range_deg", 360.0),
+                    position=trans
+                )
+            elif c_type == "stiffener_rib_array":
+                part = IndustrialCADBuilder.add_stiffener_rib_array(
+                    base_part=part,
+                    rib_count=p.get("rib_count", 4),
+                    rib_thickness=p.get("rib_thickness", 2.4),
+                    rib_height=p.get("rib_height", 10.0),
+                    spacing_mm=p.get("spacing_mm", 15.0),
+                    length_mm=p.get("length_mm", 60.0),
+                    orientation=p.get("orientation", "Y"),
+                    position=trans
+                )
+            elif c_type == "edge_chamfer_bevel":
+                part = IndustrialCADBuilder.add_edge_chamfer(
+                    base_part=part,
+                    chamfer_size=p.get("chamfer_size", 1.5),
+                    target_edges=p.get("target_edges", "top")
+                )
+            elif c_type == "edge_fillet_curve":
+                part = IndustrialCADBuilder.add_edge_fillet(
+                    base_part=part,
+                    radius=p.get("radius", 2.0),
+                    target_edges=p.get("target_edges", "top")
                 )
 
         # Export STEP & STL

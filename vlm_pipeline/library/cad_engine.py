@@ -411,7 +411,274 @@ class IndustrialCADBuilder:
         return p.part
 
     # -------------------------------------------------------------------------
-    # 6. EXPORT
+    # 6. GEOMETRIC PRIMITIVES & BASIC BLOCKS
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def build_box_primitive(
+        length_x: float = 60.0,
+        width_y: float = 40.0,
+        height_z: float = 20.0,
+        corner_radius: float = 0.0,
+        chamfer_size: float = 0.0
+    ) -> b3d.Part:
+        """Constructs a basic rectangular solid block / cuboid with optional fillets and chamfers."""
+        with b3d.BuildPart() as p:
+            with b3d.BuildSketch():
+                if corner_radius > 0:
+                    b3d.RectangleRounded(length_x, width_y, radius=corner_radius)
+                else:
+                    b3d.Rectangle(length_x, width_y)
+            b3d.extrude(amount=height_z)
+
+            if chamfer_size > 0:
+                top_edges = p.edges().filter_by(b3d.Axis.Z, reverse=True)
+                if top_edges:
+                    try:
+                        b3d.chamfer(top_edges, length=chamfer_size)
+                    except Exception:
+                        pass
+        return p.part
+
+    @staticmethod
+    def build_cylinder_primitive(
+        diameter: float = 30.0,
+        height_z: float = 40.0,
+        chamfer_top: float = 0.0,
+        fillet_top: float = 0.0
+    ) -> b3d.Part:
+        """Constructs a parametric solid cylinder, pin, or circular column."""
+        with b3d.BuildPart() as p:
+            b3d.Cylinder(radius=diameter / 2.0, height=height_z)
+            if chamfer_top > 0:
+                top_edges = p.edges().filter_by(b3d.Axis.Z, reverse=True)
+                if top_edges:
+                    try:
+                        b3d.chamfer(top_edges, length=chamfer_top)
+                    except Exception:
+                        pass
+            elif fillet_top > 0:
+                top_edges = p.edges().filter_by(b3d.Axis.Z, reverse=True)
+                if top_edges:
+                    try:
+                        b3d.fillet(top_edges, radius=fillet_top)
+                    except Exception:
+                        pass
+        return p.part
+
+    @staticmethod
+    def build_tube_primitive(
+        outer_dia: float = 30.0,
+        inner_dia: float = 20.0,
+        height_z: float = 40.0
+    ) -> b3d.Part:
+        """Constructs a hollow cylindrical tube, sleeve, or pipe."""
+        with b3d.BuildPart() as p:
+            b3d.Cylinder(radius=outer_dia / 2.0, height=height_z)
+            b3d.Cylinder(radius=min(inner_dia / 2.0, (outer_dia / 2.0) - 0.4), height=height_z + 1.0, mode=b3d.Mode.SUBTRACT)
+        return p.part
+
+    @staticmethod
+    def build_wedge_primitive(
+        length_x: float = 50.0,
+        width_y: float = 30.0,
+        height_z: float = 25.0
+    ) -> b3d.Part:
+        """Constructs an incline triangular ramp / wedge block."""
+        with b3d.BuildPart() as p:
+            with b3d.BuildSketch(b3d.Plane.XZ):
+                b3d.Polygon([(0, 0), (length_x, 0), (0, height_z)])
+            b3d.extrude(amount=width_y, both=True)
+        return p.part
+
+    @staticmethod
+    def build_cone_frustum_primitive(
+        bottom_dia: float = 40.0,
+        top_dia: float = 20.0,
+        height_z: float = 30.0
+    ) -> b3d.Part:
+        """Constructs a conical frustum or tapered draft solid."""
+        with b3d.BuildPart() as p:
+            b3d.Cone(bottom_radius=bottom_dia / 2.0, top_radius=max(0.1, top_dia / 2.0), height=height_z)
+        return p.part
+
+    @staticmethod
+    def build_polygon_prism(
+        radius: float = 25.0,
+        sides: int = 6,
+        height_z: float = 20.0
+    ) -> b3d.Part:
+        """Constructs a regular polygonal prism (e.g. hex pillar or nut boss)."""
+        with b3d.BuildPart() as p:
+            with b3d.BuildSketch():
+                b3d.RegularPolygon(radius=radius, side_count=max(3, sides))
+            b3d.extrude(amount=height_z)
+        return p.part
+
+    # -------------------------------------------------------------------------
+    # 7. CURVES, EDGES & BEVELS
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def add_edge_chamfer(
+        base_part: b3d.Part,
+        chamfer_size: float = 1.5,
+        target_edges: str = "top"
+    ) -> b3d.Part:
+        """Applies a 45-degree bevel / chamfer to targeted edges of the solid."""
+        with b3d.BuildPart() as p:
+            b3d.add(base_part)
+            if target_edges == "vertical":
+                edges = p.edges().filter_by(b3d.Axis.Z)
+            elif target_edges == "all":
+                edges = p.edges()
+            else:  # top
+                edges = p.edges().filter_by(b3d.Axis.Z, reverse=True)
+            if edges:
+                try:
+                    b3d.chamfer(edges, length=chamfer_size)
+                except Exception:
+                    pass
+        return p.part
+
+    @staticmethod
+    def add_edge_fillet(
+        base_part: b3d.Part,
+        radius: float = 2.0,
+        target_edges: str = "top"
+    ) -> b3d.Part:
+        """Applies a tangential circular fillet curve to targeted edges."""
+        with b3d.BuildPart() as p:
+            b3d.add(base_part)
+            if target_edges == "vertical":
+                edges = p.edges().filter_by(b3d.Axis.Z)
+            elif target_edges == "all":
+                edges = p.edges()
+            else:  # top
+                edges = p.edges().filter_by(b3d.Axis.Z, reverse=True)
+            if edges:
+                try:
+                    b3d.fillet(edges, radius=radius)
+                except Exception:
+                    pass
+        return p.part
+
+    @staticmethod
+    def build_curved_rib(
+        inner_radius: float = 25.0,
+        thickness: float = 5.0,
+        height_z: float = 15.0,
+        arc_angle_deg: float = 90.0
+    ) -> b3d.Part:
+        """Constructs a curved arc reinforcement rib or sector wall."""
+        r_out = inner_radius + thickness
+        with b3d.BuildPart() as p:
+            with b3d.BuildSketch():
+                b3d.Circle(radius=r_out)
+                b3d.Circle(radius=inner_radius, mode=b3d.Mode.SUBTRACT)
+                if arc_angle_deg < 360.0:
+                    with b3d.BuildSketch(mode=b3d.Mode.INTERSECT):
+                        b3d.Rectangle(r_out * 2.5, r_out * 2.5, align=(b3d.Align.MIN, b3d.Align.MIN))
+            b3d.extrude(amount=height_z)
+        return p.part
+
+    @staticmethod
+    def build_tapered_loft(
+        bottom_x: float = 60.0,
+        bottom_y: float = 40.0,
+        top_x: float = 40.0,
+        top_y: float = 25.0,
+        height_z: float = 30.0,
+        corner_radius: float = 2.0
+    ) -> b3d.Part:
+        """Constructs a loft transition block bridging two dimensional rectangles."""
+        with b3d.BuildPart() as p:
+            with b3d.BuildSketch(b3d.Plane.XY):
+                if corner_radius > 0:
+                    b3d.RectangleRounded(bottom_x, bottom_y, radius=corner_radius)
+                else:
+                    b3d.Rectangle(bottom_x, bottom_y)
+            with b3d.BuildSketch(b3d.Plane.XY.offset(height_z)):
+                if corner_radius > 0:
+                    b3d.RectangleRounded(top_x, top_y, radius=min(corner_radius, top_x / 3.0, top_y / 3.0))
+                else:
+                    b3d.Rectangle(top_x, top_y)
+            b3d.loft()
+        return p.part
+
+    # -------------------------------------------------------------------------
+    # 8. REPEATABLE PATTERNS & ARRAYS
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def add_linear_pattern_array(
+        base_part: b3d.Part,
+        count_x: int = 3,
+        count_y: int = 2,
+        pitch_x: float = 20.0,
+        pitch_y: float = 20.0,
+        feature_type: str = "hole",
+        feature_dia: float = 4.0,
+        feature_depth: float = 15.0,
+        position: tuple = (0.0, 0.0, 0.0)
+    ) -> b3d.Part:
+        """Creates a 2D Cartesian grid pattern of repeated holes, counterbores, or pins."""
+        with b3d.BuildPart() as p:
+            b3d.add(base_part)
+            with b3d.Locations(b3d.Location(position)):
+                with b3d.GridLocations(x_spacing=pitch_x, y_spacing=pitch_y, x_count=count_x, y_count=count_y):
+                    if feature_type == "boss":
+                        b3d.Cylinder(radius=feature_dia / 2.0, height=feature_depth, mode=b3d.Mode.ADD)
+                    else:
+                        b3d.Cylinder(radius=feature_dia / 2.0, height=feature_depth + 10.0, mode=b3d.Mode.SUBTRACT)
+        return p.part
+
+    @staticmethod
+    def add_polar_pattern_array(
+        base_part: b3d.Part,
+        count: int = 6,
+        pitch_circle_dia: float = 40.0,
+        feature_type: str = "hole",
+        feature_dia: float = 4.0,
+        feature_depth: float = 15.0,
+        angular_range_deg: float = 360.0,
+        position: tuple = (0.0, 0.0, 0.0)
+    ) -> b3d.Part:
+        """Creates a circular radial pattern of repeated features distributed around a PCD."""
+        with b3d.BuildPart() as p:
+            b3d.add(base_part)
+            with b3d.Locations(b3d.Location(position)):
+                with b3d.PolarLocations(radius=pitch_circle_dia / 2.0, count=count, angular_range=angular_range_deg):
+                    if feature_type == "boss":
+                        b3d.Cylinder(radius=feature_dia / 2.0, height=feature_depth, mode=b3d.Mode.ADD)
+                    else:
+                        b3d.Cylinder(radius=feature_dia / 2.0, height=feature_depth + 10.0, mode=b3d.Mode.SUBTRACT)
+        return p.part
+
+    @staticmethod
+    def add_stiffener_rib_array(
+        base_part: b3d.Part,
+        rib_count: int = 4,
+        rib_thickness: float = 2.4,
+        rib_height: float = 10.0,
+        spacing_mm: float = 15.0,
+        length_mm: float = 60.0,
+        orientation: str = "Y",
+        position: tuple = (0.0, 0.0, 0.0)
+    ) -> b3d.Part:
+        """Creates an array of parallel structural reinforcement ribs."""
+        with b3d.BuildPart() as p:
+            b3d.add(base_part)
+            with b3d.Locations(b3d.Location(position)):
+                for i in range(rib_count):
+                    offset = (i - (rib_count - 1) / 2.0) * spacing_mm
+                    if orientation.upper() == "X":
+                        with b3d.Locations((0, offset, rib_height / 2.0)):
+                            b3d.Box(length_mm, rib_thickness, rib_height)
+                    else:
+                        with b3d.Locations((offset, 0, rib_height / 2.0)):
+                            b3d.Box(rib_thickness, length_mm, rib_height)
+        return p.part
+
+    # -------------------------------------------------------------------------
+    # 9. EXPORT
     # -------------------------------------------------------------------------
     @staticmethod
     def export_cad(part: b3d.Part, output_dir: Path, base_name: str) -> Dict[str, Path]:

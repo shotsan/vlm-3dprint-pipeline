@@ -436,5 +436,175 @@ COMPONENT_CATALOG: Dict[str, ComponentDefinition] = {
             ParameterBound(name="wing_thickness", type="float", default=3.0, min_val=1.2, max_val=10.0, description="Airfoil wing thickness"),
             ParameterBound(name="has_propeller_mount", type="bool", default=True, description="Whether nose has propeller hub hole"),
         ]
+    ),
+
+    # =========================================================================
+    # 9. GEOMETRIC PRIMITIVES & BASIC BLOCKS
+    # =========================================================================
+    "box_primitive": ComponentDefinition(
+        component_type="box_primitive",
+        category="primitives",
+        standard="Parametric Cuboid Block",
+        description="Fundamental rectangular solid block / cuboid with corner fillets and edge chamfers.",
+        parameters=[
+            ParameterBound(name="length_x", type="float", default=60.0, min_val=1.0, max_val=250.0, description="Length along X axis"),
+            ParameterBound(name="width_y", type="float", default=40.0, min_val=1.0, max_val=250.0, description="Width along Y axis"),
+            ParameterBound(name="height_z", type="float", default=20.0, min_val=1.0, max_val=250.0, description="Height along Z axis"),
+            ParameterBound(name="corner_radius", type="float", default=0.0, min_val=0.0, max_val=30.0, description="Corner fillet radius"),
+            ParameterBound(name="chamfer_size", type="float", default=0.0, min_val=0.0, max_val=10.0, description="Top/bottom edge chamfer size"),
+        ]
+    ),
+    "cylinder_primitive": ComponentDefinition(
+        component_type="cylinder_primitive",
+        category="primitives",
+        standard="Parametric Solid Cylinder",
+        description="Parametric solid cylinder, pin, rod, column, or circular disk.",
+        parameters=[
+            ParameterBound(name="diameter", type="float", default=30.0, min_val=1.0, max_val=250.0, description="Cylinder outer diameter"),
+            ParameterBound(name="height_z", type="float", default=40.0, min_val=1.0, max_val=250.0, description="Cylinder height along Z axis"),
+            ParameterBound(name="chamfer_top", type="float", default=0.0, min_val=0.0, max_val=10.0, description="Top rim chamfer"),
+            ParameterBound(name="fillet_top", type="float", default=0.0, min_val=0.0, max_val=10.0, description="Top rim rounding fillet"),
+        ]
+    ),
+    "tube_primitive": ComponentDefinition(
+        component_type="tube_primitive",
+        category="primitives",
+        standard="Parametric Hollow Tube / Sleeve",
+        description="Hollow cylindrical tube, bushing, sleeve, or pipe with calibrated wall thickness.",
+        parameters=[
+            ParameterBound(name="outer_dia", type="float", default=30.0, min_val=2.0, max_val=250.0, description="Tube outer diameter"),
+            ParameterBound(name="inner_dia", type="float", default=20.0, min_val=1.0, max_val=240.0, description="Tube inner bore diameter"),
+            ParameterBound(name="height_z", type="float", default=40.0, min_val=1.0, max_val=250.0, description="Tube height along Z axis"),
+        ]
+    ),
+    "wedge_ramp_primitive": ComponentDefinition(
+        component_type="wedge_ramp_primitive",
+        category="primitives",
+        standard="Parametric Incline Wedge / Ramp",
+        description="Triangular right-angle incline wedge or ramp block.",
+        parameters=[
+            ParameterBound(name="length_x", type="float", default=50.0, min_val=2.0, max_val=250.0, description="Base length along X axis"),
+            ParameterBound(name="width_y", type="float", default=30.0, min_val=2.0, max_val=250.0, description="Width along Y axis"),
+            ParameterBound(name="height_z", type="float", default=25.0, min_val=2.0, max_val=250.0, description="Height along Z axis"),
+        ]
+    ),
+    "cone_frustum_primitive": ComponentDefinition(
+        component_type="cone_frustum_primitive",
+        category="primitives",
+        standard="Parametric Conical Frustum",
+        description="Tapered cone or frustum solid for funnels, nozzles, centering pins, or draft molds.",
+        parameters=[
+            ParameterBound(name="bottom_dia", type="float", default=40.0, min_val=1.0, max_val=250.0, description="Bottom base diameter"),
+            ParameterBound(name="top_dia", type="float", default=20.0, min_val=0.0, max_val=250.0, description="Top face diameter"),
+            ParameterBound(name="height_z", type="float", default=30.0, min_val=1.0, max_val=250.0, description="Height along Z axis"),
+        ]
+    ),
+    "polygon_prism": ComponentDefinition(
+        component_type="polygon_prism",
+        category="primitives",
+        standard="Regular Polygonal Prism",
+        description="Regular polygonal prism (hexagonal, octagonal, etc.) for custom shafts, nuts, or columns.",
+        parameters=[
+            ParameterBound(name="radius", type="float", default=25.0, min_val=2.0, max_val=150.0, description="Circumscribed radius"),
+            ParameterBound(name="sides", type="int", default=6, min_val=3, max_val=16, description="Number of polygon sides"),
+            ParameterBound(name="height_z", type="float", default=20.0, min_val=1.0, max_val=250.0, description="Extrusion height along Z axis"),
+        ]
+    ),
+
+    # =========================================================================
+    # 10. CURVES, EDGES & BEVELS
+    # =========================================================================
+    "edge_chamfer_bevel": ComponentDefinition(
+        component_type="edge_chamfer_bevel",
+        category="edge_treatments",
+        standard="45° Edge Chamfer / Bevel",
+        description="45-degree planar bevel/chamfer applied to model edges for tactile deburring or stress reduction.",
+        parameters=[
+            ParameterBound(name="chamfer_size", type="float", default=1.5, min_val=0.2, max_val=20.0, description="Chamfer setback distance"),
+            ParameterBound(name="target_edges", type="str", default="top", description="'top', 'bottom', 'vertical', or 'all'"),
+        ]
+    ),
+    "edge_fillet_curve": ComponentDefinition(
+        component_type="edge_fillet_curve",
+        category="edge_treatments",
+        standard="Tangential Radius Curve / Fillet",
+        description="Smooth circular curve/fillet applied to model edges for aerodynamics and structural endurance.",
+        parameters=[
+            ParameterBound(name="radius", type="float", default=2.0, min_val=0.2, max_val=20.0, description="Fillet curvature radius"),
+            ParameterBound(name="target_edges", type="str", default="top", description="'top', 'bottom', 'vertical', or 'all'"),
+        ]
+    ),
+    "curved_arc_rib": ComponentDefinition(
+        component_type="curved_arc_rib",
+        category="edge_treatments",
+        standard="Parametric Curved Arc Rib",
+        description="Curved arc circular reinforcement rib or sector wall with defined angular sweep.",
+        parameters=[
+            ParameterBound(name="inner_radius", type="float", default=25.0, min_val=5.0, max_val=120.0, description="Inner radius of arc"),
+            ParameterBound(name="thickness", type="float", default=5.0, min_val=1.2, max_val=30.0, description="Radial wall thickness"),
+            ParameterBound(name="height_z", type="float", default=15.0, min_val=2.0, max_val=150.0, description="Rib height along Z axis"),
+            ParameterBound(name="arc_angle_deg", type="float", default=90.0, min_val=15.0, max_val=360.0, description="Angular sweep degrees"),
+        ]
+    ),
+    "tapered_loft_block": ComponentDefinition(
+        component_type="tapered_loft_block",
+        category="edge_treatments",
+        standard="Parametric Loft Transition Block",
+        description="Tapered loft transition block bridging two dimensional cross-sections with rounded corners.",
+        parameters=[
+            ParameterBound(name="bottom_x", type="float", default=60.0, min_val=5.0, max_val=250.0, description="Bottom base length X"),
+            ParameterBound(name="bottom_y", type="float", default=40.0, min_val=5.0, max_val=250.0, description="Bottom base width Y"),
+            ParameterBound(name="top_x", type="float", default=40.0, min_val=2.0, max_val=250.0, description="Top face length X"),
+            ParameterBound(name="top_y", type="float", default=25.0, min_val=2.0, max_val=250.0, description="Top face width Y"),
+            ParameterBound(name="height_z", type="float", default=30.0, min_val=2.0, max_val=250.0, description="Height along Z axis"),
+            ParameterBound(name="corner_radius", type="float", default=2.0, min_val=0.0, max_val=20.0, description="Corner fillet radius"),
+        ]
+    ),
+
+    # =========================================================================
+    # 11. REPEATABLE PATTERNS & ARRAYS
+    # =========================================================================
+    "linear_pattern_array": ComponentDefinition(
+        component_type="linear_pattern_array",
+        category="patterns",
+        standard="Cartesian Grid Pattern Array",
+        description="1D or 2D Cartesian grid array of repeated features (holes, counterbores, or pins).",
+        parameters=[
+            ParameterBound(name="count_x", type="int", default=3, min_val=1, max_val=20, description="Number of elements along X"),
+            ParameterBound(name="count_y", type="int", default=2, min_val=1, max_val=20, description="Number of elements along Y"),
+            ParameterBound(name="pitch_x", type="float", default=20.0, min_val=3.0, max_val=100.0, description="Center-to-center pitch X"),
+            ParameterBound(name="pitch_y", type="float", default=20.0, min_val=3.0, max_val=100.0, description="Center-to-center pitch Y"),
+            ParameterBound(name="feature_type", type="str", default="hole", description="'hole', 'counterbore', or 'boss'"),
+            ParameterBound(name="feature_dia", type="float", default=4.0, min_val=1.0, max_val=30.0, description="Feature diameter"),
+            ParameterBound(name="feature_depth", type="float", default=15.0, min_val=1.0, max_val=100.0, description="Feature depth or height"),
+        ]
+    ),
+    "polar_pattern_array": ComponentDefinition(
+        component_type="polar_pattern_array",
+        category="patterns",
+        standard="Polar Radial Pattern Array",
+        description="Circular radial pattern of repeated features distributed around a pitch circle diameter (PCD).",
+        parameters=[
+            ParameterBound(name="count", type="int", default=6, min_val=2, max_val=36, description="Number of elements in circle"),
+            ParameterBound(name="pitch_circle_dia", type="float", default=40.0, min_val=5.0, max_val=240.0, description="Pitch circle diameter (PCD)"),
+            ParameterBound(name="feature_type", type="str", default="hole", description="'hole', 'counterbore', or 'boss'"),
+            ParameterBound(name="feature_dia", type="float", default=4.0, min_val=1.0, max_val=30.0, description="Feature diameter"),
+            ParameterBound(name="feature_depth", type="float", default=15.0, min_val=1.0, max_val=100.0, description="Feature depth or height"),
+            ParameterBound(name="angular_range_deg", type="float", default=360.0, min_val=30.0, max_val=360.0, description="Angular distribution range"),
+        ]
+    ),
+    "stiffener_rib_array": ComponentDefinition(
+        component_type="stiffener_rib_array",
+        category="patterns",
+        standard="Parallel Stiffener Rib Array",
+        description="Array of parallel structural stiffener ribs for lightweight rigidity and anti-warping.",
+        parameters=[
+            ParameterBound(name="rib_count", type="int", default=4, min_val=2, max_val=20, description="Number of parallel ribs"),
+            ParameterBound(name="rib_thickness", type="float", default=2.4, min_val=1.2, max_val=10.0, description="Individual rib wall thickness"),
+            ParameterBound(name="rib_height", type="float", default=10.0, min_val=2.0, max_val=60.0, description="Height of ribs"),
+            ParameterBound(name="spacing_mm", type="float", default=15.0, min_val=4.0, max_val=60.0, description="Pitch between ribs"),
+            ParameterBound(name="length_mm", type="float", default=60.0, min_val=5.0, max_val=240.0, description="Length of ribs"),
+            ParameterBound(name="orientation", type="str", default="Y", description="Orientation: 'X' or 'Y'"),
+        ]
     )
 }
