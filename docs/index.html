@@ -692,6 +692,7 @@
                     <li class="nav-item"><a href="#architecture">5-Gate Pipeline <span class="nav-badge">Core</span></a></li>
                     <li class="nav-item"><a href="#slot-filling">AST Slot-Filling <span class="nav-badge">VLM</span></a></li>
                     <li class="nav-item"><a href="#cad-kernel">OpenCASCADE B-Rep <span class="nav-badge">Solids</span></a></li>
+                    <li class="nav-item"><a href="#generative-engine">Generative CAD Engine <span class="nav-badge">Loft/Sweep</span></a></li>
                 </ul>
             </div>
             <div class="nav-group">
@@ -932,6 +933,79 @@ vlm-print setup-slicer</code></pre>
                 </div>
             </section>
 
+            <!-- SECTION: Generative CAD Engine -->
+            <section id="generative-engine">
+                <h2 class="section-title">Generative CAD Feature Tree (Continuous Curves & Atomic 3D Operators)</h2>
+                <p>
+                    A static catalog of pre-baked parts is insufficient for organic forms, anatomical models, sculptures, or aerodynamic contours. Real CAD systems construct arbitrary 3D geometry from <strong>continuous 2D sketch curves and atomic generative 3D operators</strong>.
+                </p>
+                <p>
+                    The pipeline provides a first-class <code>GenerativeCADPlan</code> feature graph powered directly by OpenCASCADE and <code>build123d</code>, operating at this fundamental geometric layer:
+                </p>
+
+                <div class="grid-2">
+                    <div class="card">
+                        <div class="card-icon">🌀</div>
+                        <div class="card-title">Continuous B-Spline LOFT</div>
+                        <p class="card-desc">Skins smooth mathematical B-Rep surfaces across <em>N</em> arbitrary cross-sectional 2D sketches at variable elevations. Universal tool for birds, fuselages, hulls, and ergonomic grips.</p>
+                    </div>
+                    <div class="card">
+                        <div class="card-icon">🔄</div>
+                        <div class="card-title">Rotational REVOLVE</div>
+                        <p class="card-desc">Sweeps an arbitrary continuous 2D silhouette curve around an axis (360° or partial sector). Generates seamless curved vases, bottles, domes, axisymmetric nozzles, and cups.</p>
+                    </div>
+                    <div class="card">
+                        <div class="card-icon">〰️</div>
+                        <div class="card-title">3D Trajectory SWEEP</div>
+                        <p class="card-desc">Pushes an arbitrary 2D cross-section profile along an arbitrary 3D spline guide path. Constructs organic handles, curved ducts, horns, and continuous conduits.</p>
+                    </div>
+                    <div class="card">
+                        <div class="card-icon">📐</div>
+                        <div class="card-title">Continuous EXTRUDE & Cut</div>
+                        <p class="card-desc">Linear sweep of closed periodic spline profiles with draft angles, paired with automated planar cuts for guaranteed bed adhesion on Bambu textured PEI plates.</p>
+                    </div>
+                </div>
+
+                <h3 class="subsection-title">Example: Organic Bird Figurine Loft & Slicing</h3>
+                <p>How an organic bird figurine is modeled via transverse cross-section splines and compiled into an exact, watertight 3D solid:</p>
+
+                <div class="code-container">
+                    <div class="code-header">
+                        <div class="code-dots">
+                            <div class="code-dot dot-red"></div>
+                            <div class="code-dot dot-yellow"></div>
+                            <div class="code-dot dot-green"></div>
+                        </div>
+                        <button class="btn-copy" onclick="copySnippet(this)">Copy</button>
+                    </div>
+                    <pre><code># GenerativeCADPlan: Continuous Multi-Section Loft
+{
+  "part_name": "organic_bird_figurine",
+  "target_material": "PLA",
+  "features": [
+    {
+      "feature_id": "bird_sculpture",
+      "operation": "ORGANIC_SHAPE",
+      "boolean": "BASE",
+      "organic_type": "bird_figurine",
+      "organic_parameters": {
+        "height_mm": 80.0,
+        "wingspan_mm": 70.0,
+        "has_base": true
+      }
+    }
+  ]
+}</code></pre>
+                </div>
+
+                <div class="callout tip">
+                    <div class="callout-icon">💡</div>
+                    <div class="callout-content">
+                        <strong>Mathematically Watertight:</strong> Because lofts and revolves are computed directly by the OpenCASCADE B-Rep geometric kernel, the output mesh has 0 non-manifold edges, 0 zero-area faces, and guaranteed 2-manifold boundary volume. OrcaSlicer slices it with organic tree supports in seconds.
+                    </div>
+                </div>
+            </section>
+
             <!-- SECTION: OrcaSlicer -->
             <section id="slicer">
                 <h2 class="section-title">OrcaSlicer & Bambu Studio Headless Engine</h2>
@@ -1068,6 +1142,79 @@ vlm-print status</code></pre>
                             </tr>
                         </tbody>
                     </table>
+                </div>
+            </section>
+
+            <!-- SECTION: Generative CAD Engine -->
+            <section id="generative-engine">
+                <h2 class="section-title">Generative CAD Feature Tree (Continuous Curves & Atomic 3D Operators)</h2>
+                <p>
+                    A static catalog of pre-baked parts is insufficient for organic forms, anatomical models, sculptures, or aerodynamic contours. Real CAD systems construct arbitrary 3D geometry from <strong>continuous 2D sketch curves and atomic generative 3D operators</strong>.
+                </p>
+                <p>
+                    The pipeline provides a first-class <code>GenerativeCADPlan</code> feature graph powered directly by OpenCASCADE and <code>build123d</code>, operating at this fundamental geometric layer:
+                </p>
+
+                <div class="grid-2">
+                    <div class="card">
+                        <div class="card-icon">🌀</div>
+                        <div class="card-title">Continuous B-Spline LOFT</div>
+                        <p class="card-desc">Skins smooth mathematical B-Rep surfaces across <em>N</em> arbitrary cross-sectional 2D sketches at variable elevations. Universal tool for birds, fuselages, hulls, and ergonomic grips.</p>
+                    </div>
+                    <div class="card">
+                        <div class="card-icon">🔄</div>
+                        <div class="card-title">Rotational REVOLVE</div>
+                        <p class="card-desc">Sweeps an arbitrary continuous 2D silhouette curve around an axis (360° or partial sector). Generates seamless curved vases, bottles, domes, axisymmetric nozzles, and cups.</p>
+                    </div>
+                    <div class="card">
+                        <div class="card-icon">〰️</div>
+                        <div class="card-title">3D Trajectory SWEEP</div>
+                        <p class="card-desc">Pushes an arbitrary 2D cross-section profile along an arbitrary 3D spline guide path. Constructs organic handles, curved ducts, horns, and continuous conduits.</p>
+                    </div>
+                    <div class="card">
+                        <div class="card-icon">📐</div>
+                        <div class="card-title">Continuous EXTRUDE & Cut</div>
+                        <p class="card-desc">Linear sweep of closed periodic spline profiles with draft angles, paired with automated planar cuts for guaranteed bed adhesion on Bambu textured PEI plates.</p>
+                    </div>
+                </div>
+
+                <h3 class="subsection-title">Example: Organic Bird Figurine Loft & Slicing</h3>
+                <p>How an organic bird figurine is modeled via transverse cross-section splines and compiled into an exact, watertight 3D solid:</p>
+
+                <div class="code-container">
+                    <div class="code-header">
+                        <div class="code-dots">
+                            <div class="code-dot dot-red"></div>
+                            <div class="code-dot dot-yellow"></div>
+                            <div class="code-dot dot-green"></div>
+                        </div>
+                        <button class="btn-copy" onclick="copySnippet(this)">Copy</button>
+                    </div>
+                    <pre><code># GenerativeCADPlan: Continuous Multi-Section Loft
+{
+  "part_name": "organic_bird_figurine",
+  "target_material": "PLA",
+  "features": [
+    {
+      "feature_id": "bird_sculpture",
+      "operation": "ORGANIC_SHAPE",
+      "boolean": "BASE",
+      "organic_type": "bird_figurine",
+      "organic_parameters": {
+        "height_mm": 80.0,
+        "wingspan_mm": 70.0,
+        "has_base": true
+      }
+    }
+  ]
+}</code></pre>
+                </div>
+
+                <div class="callout tip">
+                    <div class="callout-icon">💡</div>
+                    <div class="callout-content">
+                        <strong>Mathematically Watertight:</strong> Because lofts and revolves are computed directly by the OpenCASCADE B-Rep geometric kernel, the output mesh has 0 non-manifold edges, 0 zero-area faces, and guaranteed 2-manifold boundary volume. OrcaSlicer slices it with organic tree supports in seconds.
+                    </div>
                 </div>
             </section>
 

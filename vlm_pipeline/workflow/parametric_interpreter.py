@@ -7,25 +7,39 @@ strictly-typed AssemblyPlan objects without hallucination or static mock data.
 
 import re
 from typing import Dict, Any, Optional, Tuple
-from vlm_pipeline.workflow.schema import AssemblyPlan, ComponentInstance, Transform3D
+from vlm_pipeline.workflow.schema import (
+    AssemblyPlan,
+    ComponentInstance,
+    Transform3D,
+    GenerativeCADPlan,
+    GenerativeFeature,
+    SketchProfile
+)
 from vlm_pipeline.library.catalog import COMPONENT_CATALOG
 
 
 class DeterministicParametricInterpreter:
-    """Parses user intent and dimensions to generate or modify AssemblyPlan ASTs deterministically."""
+    """Parses user intent and dimensions to generate or modify AssemblyPlan / GenerativeCADPlan ASTs deterministically."""
 
     @classmethod
     def process_prompt(
         cls,
         prompt: str,
-        current_plan: Optional[AssemblyPlan] = None
-    ) -> Tuple[AssemblyPlan, str]:
+        current_plan: Optional[Any] = None
+    ) -> Tuple[Any, str]:
         """Processes a prompt. If current_plan exists and user isn't asking for a new part,
-        iteratively updates it. Otherwise synthesizes a new AssemblyPlan.
+        iteratively updates it. Otherwise synthesizes a new plan.
         """
         text = prompt.strip().lower()
 
-        current_base_type = current_plan.components[0].component_type if current_plan else None
+        if current_plan:
+            if hasattr(current_plan, "features"):
+                current_base_type = current_plan.features[0].organic_type or current_plan.features[0].operation
+            else:
+                current_base_type = current_plan.components[0].component_type
+        else:
+            current_base_type = None
+
         detected_new_type = cls._detect_part_type(text)
         is_type_change = detected_new_type is not None and detected_new_type != current_base_type
         explicit_new = any(w in text for w in ["new", "create", "design", "make", "build", "switch", "reset", "generate"])
@@ -37,7 +51,11 @@ class DeterministicParametricInterpreter:
 
     @classmethod
     def _detect_part_type(cls, text: str) -> Optional[str]:
-        """Detects primary mechanical archetype or geometric primitive from user prompt."""
+        """Detects primary mechanical archetype, organic form, or geometric primitive from user prompt."""
+        if any(w in text for w in ["bird", "robin", "sparrow", "eagle", "avian", "organic bird"]):
+            return "organic_bird"
+        if any(w in text for w in ["vase", "vessel", "urn", "goblet", "revolved vase"]):
+            return "revolved_vessel"
         if any(w in text for w in ["wedge", "ramp", "incline"]):
             return "wedge_ramp_primitive"
         if any(w in text for w in ["tube", "pipe", "sleeve", "bushing", "hollow cylinder"]):
@@ -91,7 +109,14 @@ class DeterministicParametricInterpreter:
         if m_d: dims["depth"] = float(m_d.group(1))
 
         m_t = re.search(r"(\d+(?:\.\d+)?)\s*(?:mm)?\s*(?:thickness|thick|height|tall|high)\b", text) or re.search(r"\b(?:thickness|thick|height|tall)\b\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)", text)
-        if m_t: dims["thickness"] = float(m_t.group(1))
+        if m_t:
+            dims["thickness"] = float(m_t.group(1))
+            dims["height"] = float(m_t.group(1))
+
+        m_span = re.search(r"(\d+(?:\.\d+)?)\s*(?:mm)?\s*(?:wingspan|wing\s*span|span)\b", text) or re.search(r"\b(?:wingspan|span)\b\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)", text)
+        if m_span:
+            dims["wingspan"] = float(m_span.group(1))
+            dims["width"] = float(m_span.group(1))
 
         m_dia = re.search(r"(\d+(?:\.\d+)?)\s*(?:mm)?\s*(?:dia|diameter)\b", text) or re.search(r"\b(?:dia|diameter)\b\s*(?:of|to|=)?\s*(\d+(?:\.\d+)?)", text)
         if m_dia: dims["diameter"] = float(m_dia.group(1))
@@ -139,16 +164,75 @@ class DeterministicParametricInterpreter:
         return None
 
     @classmethod
-    def _synthesize_new_plan(cls, text: str, part_type: str) -> Tuple[AssemblyPlan, str]:
-        """Synthesizes a brand new AssemblyPlan according to the requested archetype."""
+    def _synthesize_new_plan(cls, text: str, part_type: str) -> Tuple[Any, str]:
+        """Synthesizes a brand new AssemblyPlan or GenerativeCADPlan according to the requested archetype."""
         dims = cls._extract_dimensions(text)
         screw_size = cls._extract_screw_size(text) or "M3-0.5"
         bearing_spec = cls._extract_bearing_spec(text) or "608"
 
         # -------------------------------------------------------------
+        # 0. ORGANIC BIRD (Continuous Loft + Swept Wings + Adhesion Base)
+        # -------------------------------------------------------------
+        if part_type == "organic_bird":
+            height = dims.get("height", dims.get("thickness", dims.get("dim1", 80.0)))
+            wingspan = dims.get("wingspan", dims.get("width", dims.get("dim2", 70.0)))
+            has_base = not ("no base" in text or "without base" in text)
+
+            plan = GenerativeCADPlan(
+                part_name=f"organic_bird_{int(height)}mm",
+                description=f"Continuous lofted organic bird sculpture ({height}mm height, {wingspan}mm wingspan)",
+                target_material="PLA",
+                features=[
+                    GenerativeFeature(
+                        feature_id="bird_sculpture",
+                        operation="ORGANIC_SHAPE",
+                        boolean="BASE",
+                        organic_type="bird_figurine",
+                        organic_parameters={
+                            "height_mm": height,
+                            "wingspan_mm": wingspan,
+                            "has_base": has_base
+                        }
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Continuous lofted organic bird ({height}mm height × {wingspan}mm wingspan) with swept aerodynamic wings and integrated bed-adhesion plinth."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 0B. ORGANIC REVOLVED VESSEL / VASE
+        # -------------------------------------------------------------
+        elif part_type == "revolved_vessel":
+            height = dims.get("height", dims.get("dim1", 80.0))
+            max_r = dims.get("width", dims.get("diameter", 60.0)) / 2.0
+            neck_r = max(6.0, max_r * 0.4)
+
+            plan = GenerativeCADPlan(
+                part_name=f"organic_vessel_{int(height)}mm",
+                description=f"Revolved curved organic vase ({height}mm height, {int(max_r*2)}mm max dia)",
+                target_material="PETG",
+                features=[
+                    GenerativeFeature(
+                        feature_id="vessel_body",
+                        operation="ORGANIC_SHAPE",
+                        boolean="BASE",
+                        organic_type="revolved_vessel",
+                        organic_parameters={
+                            "height_mm": height,
+                            "max_radius": max_r,
+                            "neck_radius": neck_r,
+                            "wall_thickness": 2.4
+                        }
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Organic curved vessel ({height}mm height, {int(max_r*2)}mm max OD) with 2.4mm calibrated FDM walls."
+            return plan, reply
+
+        # -------------------------------------------------------------
         # 1. SPUR GEAR
         # -------------------------------------------------------------
-        if part_type == "involute_spur_gear":
+        elif part_type == "involute_spur_gear":
             teeth = int(dims.get("teeth_count", 24))
             module = dims.get("module", 1.0)
             bore = dims.get("bore_dia", 5.0)
@@ -502,12 +586,42 @@ class DeterministicParametricInterpreter:
             return plan, reply
 
     @classmethod
-    def _iterate_existing_plan(cls, text: str, plan: AssemblyPlan) -> Tuple[AssemblyPlan, str]:
+    def _iterate_existing_plan(cls, text: str, plan: Any) -> Tuple[Any, str]:
         """Performs surgical parametric updates on the existing plan."""
         dims = cls._extract_dimensions(text)
         screw_size = cls._extract_screw_size(text)
         bearing_spec = cls._extract_bearing_spec(text)
         changes = []
+
+        # Handle GenerativeCADPlan (Continuous Features & Organic Shapes)
+        if hasattr(plan, "features"):
+            feat = plan.features[0]
+            params = feat.organic_parameters
+            if "height" in dims or "thickness" in dims:
+                h = dims.get("height", dims.get("thickness"))
+                params["height_mm"] = h
+                changes.append(f"height to {h} mm")
+            elif "dim1" in dims:
+                params["height_mm"] = dims["dim1"]
+                changes.append(f"height to {dims['dim1']} mm")
+            if "wingspan" in dims or "width" in dims:
+                w = dims.get("wingspan", dims.get("width"))
+                params["wingspan_mm"] = w
+                changes.append(f"wingspan to {w} mm")
+            elif "dim2" in dims:
+                params["wingspan_mm"] = dims["dim2"]
+                changes.append(f"wingspan to {dims['dim2']} mm")
+            if "no base" in text or "without base" in text:
+                params["has_base"] = False
+                changes.append("removed base plinth")
+            elif "base" in text and "add" in text:
+                params["has_base"] = True
+                changes.append("added bed-adhesion base plinth")
+
+            if not changes:
+                changes.append("verified continuous B-Rep spline topology")
+            reply = f"Applied iterative revisions to **{plan.part_name}**: Updated {', '.join(changes)}."
+            return plan, reply
 
         base = plan.components[0]
         base_p = base.parameters

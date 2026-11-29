@@ -36,7 +36,7 @@ SESSION_DIR = Path(tempfile.mkdtemp(prefix="vlm_studio_"))
 
 class SessionState:
     image_path: Optional[Path] = None
-    assembly_plan: Optional[AssemblyPlan] = None
+    assembly_plan: Optional[Any] = None
     stl_path: Optional[Path] = None
     step_path: Optional[Path] = None
     sliced_3mf_path: Optional[Path] = None

@@ -691,3 +691,235 @@ class IndustrialCADBuilder:
         b3d.export_stl(part, str(stl_path), tolerance=0.001, angular_tolerance=0.1)
 
         return {"step": step_path, "stl": stl_path}
+
+
+# =============================================================================
+# GENERATIVE CAD BUILDER (Continuous Sketches & Atomic 3D Operators)
+# =============================================================================
+
+class GenerativeCADBuilder:
+    """Parametric B-Rep generator supporting continuous 2D/3D sketches and atomic operators."""
+
+    @staticmethod
+    def build_organic_bird(
+        height_mm: float = 80.0,
+        wingspan_mm: float = 70.0,
+        has_base: bool = True
+    ) -> b3d.Part:
+        """Constructs an organic, continuous-loft bird sculpture with swept wings and flat base."""
+        scale = max(0.2, height_mm / 80.0)
+        half_w = (wingspan_mm / 2.0)
+        with b3d.BuildPart() as p:
+            # 1. Torso & Head: Multi-section continuous B-Spline Loft
+            with b3d.BuildSketch(b3d.Plane.XY):
+                b3d.Ellipse(x_radius=8.0 * scale, y_radius=12.0 * scale)
+            with b3d.BuildSketch(b3d.Plane.XY.offset(20.0 * scale)):
+                b3d.Ellipse(x_radius=16.0 * scale, y_radius=22.0 * scale)
+            with b3d.BuildSketch(b3d.Plane.XY.offset(45.0 * scale)):
+                b3d.Ellipse(x_radius=12.0 * scale, y_radius=16.0 * scale)
+            with b3d.BuildSketch(b3d.Plane.XY.offset(65.0 * scale)):
+                b3d.Circle(radius=10.0 * scale)
+            with b3d.BuildSketch(b3d.Plane.XY.offset(78.0 * scale)):
+                b3d.Circle(radius=2.0 * scale)
+            b3d.loft()
+
+            # 2. Swept Aerodynamic Wings
+            with b3d.BuildSketch(b3d.Plane.XY.offset(35.0 * scale)):
+                b3d.Polygon([
+                    (0, -half_w),
+                    (12.0 * scale, -half_w),
+                    (20.0 * scale, 0),
+                    (12.0 * scale, half_w),
+                    (0, half_w),
+                    (-8.0 * scale, 0)
+                ])
+            b3d.extrude(amount=3.0 * scale, both=True)
+
+            # 3. Beak (Revolved conical profile)
+            with b3d.Locations((0, 8.0 * scale, 68.0 * scale)):
+                with b3d.BuildSketch(b3d.Plane.XZ):
+                    b3d.Polygon([(0, 0), (12.0 * scale, 0), (0, 3.0 * scale)])
+                b3d.revolve(axis=b3d.Axis.X)
+
+            # 4. Integrated Bed-Adhesion Flat Plinth (Guarantees adhesion on textured PEI)
+            if has_base:
+                with b3d.BuildSketch(b3d.Plane.XY):
+                    b3d.Circle(radius=18.0 * scale)
+                b3d.extrude(amount=3.0 * scale)
+
+        return p.part
+
+    @staticmethod
+    def build_revolved_vessel(
+        height_mm: float = 80.0,
+        max_radius: float = 30.0,
+        neck_radius: float = 12.0,
+        wall_thickness: float = 2.4
+    ) -> b3d.Part:
+        """Constructs an organic curved vase or vessel via rotational silhouette sweep."""
+        h = max(20.0, height_mm)
+        r_max = max(10.0, max_radius)
+        r_neck = max(5.0, neck_radius)
+        t = max(1.2, wall_thickness)
+
+        with b3d.BuildPart() as p:
+            with b3d.BuildSketch(b3d.Plane.XZ):
+                with b3d.BuildLine():
+                    # Outer curve
+                    b3d.Spline([
+                        (r_max * 0.6, 0),
+                        (r_max, h * 0.35),
+                        (r_neck, h * 0.75),
+                        (r_neck * 1.2, h)
+                    ])
+                    # Top lip
+                    b3d.Line((r_neck * 1.2, h), (r_neck * 1.2 - t, h))
+                    # Inner hollow curve
+                    b3d.Spline([
+                        (r_neck * 1.2 - t, h),
+                        (r_neck - t, h * 0.75),
+                        (r_max - t, h * 0.35),
+                        (r_max * 0.6 - t, t)
+                    ])
+                    # Bottom floor
+                    b3d.Line((r_max * 0.6 - t, t), (0, t))
+                    b3d.Line((0, t), (0, 0))
+                    b3d.Line((0, 0), (r_max * 0.6, 0))
+                b3d.make_face()
+            b3d.revolve(axis=b3d.Axis.Z)
+
+        return p.part
+
+    @classmethod
+    def build_generative_plan(cls, plan) -> b3d.Part:
+        """Compiles a GenerativeCADPlan into a unified OpenCASCADE B-Rep solid."""
+        part = None
+
+        for feat in plan.features:
+            op = feat.operation
+
+            # 1. Specialized Organic Macro Builders
+            if op == "ORGANIC_SHAPE":
+                otype = feat.organic_type or "bird_figurine"
+                params = feat.organic_parameters
+                if otype == "revolved_vessel":
+                    feat_part = cls.build_revolved_vessel(
+                        height_mm=params.get("height_mm", 80.0),
+                        max_radius=params.get("max_radius", 30.0),
+                        neck_radius=params.get("neck_radius", 12.0),
+                        wall_thickness=params.get("wall_thickness", 2.4)
+                    )
+                else:  # default bird figurine
+                    feat_part = cls.build_organic_bird(
+                        height_mm=params.get("height_mm", 80.0),
+                        wingspan_mm=params.get("wingspan_mm", 70.0),
+                        has_base=params.get("has_base", True)
+                    )
+
+            # 2. Continuous Multi-Section Loft
+            elif op == "LOFT":
+                with b3d.BuildPart() as p:
+                    for prof in feat.profiles:
+                        plane_obj = getattr(b3d.Plane, prof.plane).offset(prof.offset_mm)
+                        with b3d.BuildSketch(plane_obj):
+                            cls._create_profile_shape(prof)
+                    b3d.loft()
+                feat_part = p.part
+
+            # 3. Rotational Revolve
+            elif op == "REVOLVE":
+                with b3d.BuildPart() as p:
+                    prof = feat.profiles[0] if feat.profiles else None
+                    if prof:
+                        plane_obj = getattr(b3d.Plane, prof.plane).offset(prof.offset_mm)
+                        with b3d.BuildSketch(plane_obj):
+                            cls._create_profile_shape(prof)
+                        axis_obj = getattr(b3d.Axis, feat.revolve_axis)
+                        b3d.revolve(axis=axis_obj, angular_range=feat.revolve_angle_deg)
+                feat_part = p.part
+
+            # 4. Linear Extrude with arbitrary profile
+            elif op == "EXTRUDE":
+                with b3d.BuildPart() as p:
+                    prof = feat.profiles[0] if feat.profiles else None
+                    if prof:
+                        plane_obj = getattr(b3d.Plane, prof.plane).offset(prof.offset_mm)
+                        with b3d.BuildSketch(plane_obj):
+                            cls._create_profile_shape(prof)
+                        b3d.extrude(amount=feat.extrude_depth, both=feat.extrude_both)
+                feat_part = p.part
+
+            # 5. 3D Spline Sweep
+            elif op == "SWEEP":
+                with b3d.BuildPart() as p:
+                    with b3d.BuildLine() as path:
+                        b3d.Spline(feat.path_points)
+                    prof = feat.profiles[0] if feat.profiles else None
+                    if prof:
+                        plane_obj = getattr(b3d.Plane, prof.plane).offset(prof.offset_mm)
+                        with b3d.BuildSketch(plane_obj):
+                            cls._create_profile_shape(prof)
+                        b3d.sweep(path=path.line)
+                feat_part = p.part
+
+            # 6. Plane Cut (e.g. flat bottom bed adhesion cut)
+            elif op == "PLANE_CUT":
+                if part:
+                    with b3d.BuildPart() as p:
+                        b3d.add(part)
+                        with b3d.Locations((0, 0, feat.cut_offset - 50.0)):
+                            b3d.Box(300, 300, 100, mode=b3d.Mode.SUBTRACT)
+                    feat_part = p.part
+                else:
+                    feat_part = None
+
+            else:
+                feat_part = None
+
+            # Combine with base part using boolean logic
+            if feat_part:
+                if part is None or feat.boolean == "BASE":
+                    part = feat_part
+                elif feat.boolean == "UNION":
+                    with b3d.BuildPart() as p:
+                        b3d.add(part)
+                        b3d.add(feat_part, mode=b3d.Mode.ADD)
+                    part = p.part
+                elif feat.boolean == "DIFFERENCE":
+                    with b3d.BuildPart() as p:
+                        b3d.add(part)
+                        b3d.add(feat_part, mode=b3d.Mode.SUBTRACT)
+                    part = p.part
+                elif feat.boolean == "INTERSECT":
+                    with b3d.BuildPart() as p:
+                        b3d.add(part)
+                        b3d.add(feat_part, mode=b3d.Mode.INTERSECT)
+                    part = p.part
+
+        return part
+
+    @staticmethod
+    def _create_profile_shape(prof):
+        """Helper to draw 2D geometry inside an active BuildSketch context."""
+        shape = prof.shape
+        params = prof.parameters
+        if shape == "ellipse":
+            b3d.Ellipse(
+                x_radius=params.get("x_radius", 15.0),
+                y_radius=params.get("y_radius", 20.0)
+            )
+        elif shape == "circle":
+            b3d.Circle(radius=params.get("radius", 10.0))
+        elif shape == "rectangle":
+            b3d.Rectangle(
+                width=params.get("width", 30.0),
+                height=params.get("height", 20.0)
+            )
+        elif shape == "polygon" and prof.points:
+            b3d.Polygon(prof.points)
+        elif shape == "spline" and prof.points:
+            with b3d.BuildLine():
+                b3d.Spline(prof.points, periodic=True)
+            b3d.make_face()
+        else:
+            b3d.Circle(radius=10.0)

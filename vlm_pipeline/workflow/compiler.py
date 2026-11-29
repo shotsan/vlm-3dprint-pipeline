@@ -18,9 +18,14 @@ class AssemblyCompiler:
     """Compiles a declarative AssemblyPlan into deterministic CAD solids and scripts."""
 
     @staticmethod
-    def compile_to_cad(plan: AssemblyPlan, output_dir: Path) -> Dict[str, Path]:
-        """Directly compiles the AssemblyPlan using IndustrialCADBuilder."""
-        from vlm_pipeline.library.cad_engine import IndustrialCADBuilder
+    def compile_to_cad(plan: Any, output_dir: Path) -> Dict[str, Path]:
+        """Directly compiles an AssemblyPlan or GenerativeCADPlan into STEP and STL solids."""
+        from vlm_pipeline.library.cad_engine import IndustrialCADBuilder, GenerativeCADBuilder
+
+        # Check if plan is a GenerativeCADPlan (Continuous Features & Sketches)
+        if hasattr(plan, "features"):
+            part = GenerativeCADBuilder.build_generative_plan(plan)
+            return IndustrialCADBuilder.export_cad(part, output_dir, plan.part_name)
 
         base_comp = plan.components[0]
         params = base_comp.parameters
