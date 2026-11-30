@@ -956,6 +956,91 @@ class GenerativeCADBuilder:
 
         return p.part
 
+    @staticmethod
+    def build_rose_flower(
+        bloom_diameter: float = 70.0,
+        height_mm: float = 45.0,
+        has_base: bool = True
+    ) -> b3d.Part:
+        """Constructs an organic blooming rose flower with multi-tiered curved petals and bed adhesion calyx."""
+        with b3d.BuildPart() as rose:
+            base_r = max(10.0, bloom_diameter * 0.22)
+            # 1. Base Calyx & Pedestal (flat base for bed adhesion)
+            with b3d.BuildSketch(b3d.Plane.XY):
+                b3d.Circle(radius=base_r)
+            b3d.extrude(amount=4.0)
+
+            # 2. Calyx Cup Transition
+            with b3d.BuildSketch(b3d.Plane.XY.offset(4.0)):
+                b3d.Circle(radius=base_r * 0.9)
+            with b3d.BuildSketch(b3d.Plane.XY.offset(12.0)):
+                b3d.Circle(radius=base_r * 0.6)
+            b3d.loft()
+
+            # 3. Central Heart / Inner Bud
+            with b3d.BuildSketch(b3d.Plane.XY.offset(10.0)):
+                b3d.Circle(radius=base_r * 0.45)
+            with b3d.BuildSketch(b3d.Plane.XY.offset(height_mm * 0.85)):
+                b3d.Circle(radius=2.0)
+            b3d.loft()
+
+            def make_petal_solid(r_bot, flare_deg, arc_deg, h_petal, z_start, thick=1.8):
+                with b3d.BuildPart() as p:
+                    with b3d.BuildSketch(b3d.Plane.XY.offset(z_start)):
+                        with b3d.BuildLine():
+                            b3d.CenterArc(center=(0, 0), radius=r_bot, start_angle=-arc_deg/2, arc_size=arc_deg)
+                            b3d.CenterArc(center=(0, 0), radius=r_bot + thick, start_angle=arc_deg/2, arc_size=-arc_deg)
+                            r1, r2 = r_bot, r_bot + thick
+                            a_half = math.radians(arc_deg / 2)
+                            b3d.Line((r1 * math.cos(a_half), -r1 * math.sin(a_half)), (r2 * math.cos(a_half), -r2 * math.sin(a_half)))
+                            b3d.Line((r1 * math.cos(a_half), r1 * math.sin(a_half)), (r2 * math.cos(a_half), r2 * math.sin(a_half)))
+                        b3d.make_face()
+
+                    r_top = r_bot + h_petal * math.tan(math.radians(flare_deg))
+                    with b3d.BuildSketch(b3d.Plane.XY.offset(z_start + h_petal)):
+                        with b3d.BuildLine():
+                            b3d.CenterArc(center=(0, 0), radius=r_top, start_angle=-arc_deg*1.2/2, arc_size=arc_deg*1.2)
+                            b3d.CenterArc(center=(0, 0), radius=r_top + thick*0.7, start_angle=arc_deg*1.2/2, arc_size=-arc_deg*1.2)
+                            r1_t, r2_t = r_top, r_top + thick*0.7
+                            a_t = math.radians(arc_deg * 1.2 / 2)
+                            b3d.Line((r1_t * math.cos(a_t), -r1_t * math.sin(a_t)), (r2_t * math.cos(a_t), -r2_t * math.sin(a_t)))
+                            b3d.Line((r1_t * math.cos(a_t), r1_t * math.sin(a_t)), (r2_t * math.cos(a_t), r2_t * math.sin(a_t)))
+                        b3d.make_face()
+                    b3d.loft()
+                return p.part
+
+            # Tier 1: Inner Whorl (3 spiral petals)
+            tier1_count = 3
+            t1_r = base_r * 0.4
+            t1_h = height_mm * 0.70
+            for i in range(tier1_count):
+                angle = i * (360.0 / tier1_count) + 15.0
+                pet = make_petal_solid(r_bot=t1_r, flare_deg=8.0, arc_deg=130.0, h_petal=t1_h, z_start=10.0, thick=2.0)
+                pet_rot = pet.rotate(b3d.Axis.Z, angle)
+                b3d.add(pet_rot)
+
+            # Tier 2: Middle Whorl (5 petals)
+            tier2_count = 5
+            t2_r = base_r * 0.65
+            t2_h = height_mm * 0.82
+            for i in range(tier2_count):
+                angle = i * (360.0 / tier2_count) + 36.0
+                pet = make_petal_solid(r_bot=t2_r, flare_deg=18.0, arc_deg=90.0, h_petal=t2_h, z_start=8.0, thick=2.2)
+                pet_rot = pet.rotate(b3d.Axis.Z, angle)
+                b3d.add(pet_rot)
+
+            # Tier 3: Outer Whorl (7 blooming petals)
+            tier3_count = 7
+            t3_r = base_r * 0.95
+            t3_h = height_mm * 0.92
+            for i in range(tier3_count):
+                angle = i * (360.0 / tier3_count) + 20.0
+                pet = make_petal_solid(r_bot=t3_r, flare_deg=28.0, arc_deg=75.0, h_petal=t3_h, z_start=6.0, thick=2.4)
+                pet_rot = pet.rotate(b3d.Axis.Z, angle)
+                b3d.add(pet_rot)
+
+        return rose.part
+
     @classmethod
     def build_generative_plan(cls, plan) -> b3d.Part:
         """Compiles a GenerativeCADPlan into a unified OpenCASCADE B-Rep solid."""
@@ -968,7 +1053,13 @@ class GenerativeCADBuilder:
             if op == "ORGANIC_SHAPE":
                 otype = feat.organic_type or "bird_figurine"
                 params = feat.organic_parameters
-                if otype == "revolved_vessel":
+                if otype == "rose_flower":
+                    feat_part = cls.build_rose_flower(
+                        bloom_diameter=params.get("bloom_diameter", 70.0),
+                        height_mm=params.get("height_mm", 45.0),
+                        has_base=params.get("has_base", True)
+                    )
+                elif otype == "revolved_vessel":
                     feat_part = cls.build_revolved_vessel(
                         height_mm=params.get("height_mm", 80.0),
                         max_radius=params.get("max_radius", 30.0),

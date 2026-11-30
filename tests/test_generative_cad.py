@@ -73,6 +73,31 @@ def test_parametric_interpreter_detects_vase():
     assert feat.organic_parameters.get("max_radius") == 25.0
     assert "organic_vessel" in response
 
+def test_parametric_interpreter_detects_rose():
+    interpreter = DeterministicParametricInterpreter()
+    plan, response = interpreter.process_prompt("design rose flower with 60mm diameter and 40mm height")
+    assert isinstance(plan, GenerativeCADPlan)
+    feat = plan.features[0]
+    assert feat.operation == "ORGANIC_SHAPE"
+    assert feat.organic_type == "rose_flower"
+    assert feat.organic_parameters.get("bloom_diameter") == 60.0
+    assert feat.organic_parameters.get("height_mm") == 40.0
+    assert "rose_flower" in response
+
+def test_cad_engine_build_rose(tmp_path):
+    builder = GenerativeCADBuilder()
+    part = builder.build_rose_flower(bloom_diameter=50.0, height_mm=35.0, has_base=True)
+    assert part is not None
+    assert part.is_valid
+
+    step_file = str(tmp_path / "rose.step")
+    stl_file = str(tmp_path / "rose.stl")
+    b3d.export_step(part, step_file)
+    b3d.export_stl(part, stl_file)
+    assert os.path.exists(step_file)
+    assert os.path.exists(stl_file)
+    assert os.path.getsize(stl_file) > 1000
+
 def test_cad_engine_build_bird(tmp_path):
     builder = GenerativeCADBuilder()
     part = builder.build_organic_bird(height_mm=50.0, wingspan_mm=40.0, has_base=True)

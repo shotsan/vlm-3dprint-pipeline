@@ -52,6 +52,8 @@ class DeterministicParametricInterpreter:
     @classmethod
     def _detect_part_type(cls, text: str) -> Optional[str]:
         """Detects primary mechanical archetype, organic form, or geometric primitive from user prompt."""
+        if any(w in text for w in ["rose", "flower", "rose flower", "botanical bloom", "blossom"]):
+            return "rose_flower"
         if any(w in text for w in ["bird", "robin", "sparrow", "eagle", "avian", "organic bird"]):
             return "organic_bird"
         if any(w in text for w in ["vase", "vessel", "urn", "goblet", "revolved vase"]):
@@ -222,7 +224,36 @@ class DeterministicParametricInterpreter:
             return plan, reply
 
         # -------------------------------------------------------------
-        # 0B. ORGANIC REVOLVED VESSEL / VASE
+        # 0B. ORGANIC BLOOMING ROSE FLOWER
+        # -------------------------------------------------------------
+        elif part_type == "rose_flower":
+            dia = dims.get("diameter", dims.get("dim1", dims.get("width", 70.0)))
+            height = dims.get("height", dims.get("dim2", 45.0))
+            has_base = not ("no base" in text or "without base" in text)
+
+            plan = GenerativeCADPlan(
+                part_name=f"rose_flower_{int(dia)}dia_{int(height)}mm",
+                description=f"Multi-tiered blooming rose sculpture ({dia}mm diameter, {height}mm height)",
+                target_material="PETG",
+                features=[
+                    GenerativeFeature(
+                        feature_id="rose_bloom",
+                        operation="ORGANIC_SHAPE",
+                        boolean="BASE",
+                        organic_type="rose_flower",
+                        organic_parameters={
+                            "bloom_diameter": dia,
+                            "height_mm": height,
+                            "has_base": has_base
+                        }
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Multi-tiered blooming rose flower with concentric lofted spiral petals and integrated bed-adhesion calyx ({dia}mm bloom diameter, {height}mm height)."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 0C. ORGANIC REVOLVED VESSEL / VASE
         # -------------------------------------------------------------
         elif part_type == "revolved_vessel":
             height = dims.get("height", dims.get("dim1", 80.0))
