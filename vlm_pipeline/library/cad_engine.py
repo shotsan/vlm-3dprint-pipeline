@@ -1053,120 +1053,152 @@ class GenerativeCADBuilder:
     def build_organic_dog(
         height_mm: float = 75.0,
         has_base: bool = True
-    ) -> b3d.Part:
-        """Constructs an organic, continuous-loft canine sculpture with natural spine curvature."""
-        scale = max(0.3, height_mm / 75.0)
+    ) -> b3d.Compound:
+        """Constructs an organic, continuous-loft canine sculpture with natural anatomical curvature."""
+        scale = max(0.2, height_mm / 96.0)
+
+        def _norm(v):
+            length = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+            return (v[0] / length, v[1] / length, v[2] / length) if length > 0 else (0, 0, 1)
+
+        def _dot(a, b):
+            return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+        def _make_loft(stations, ruled=False):
+            with b3d.BuildPart() as bp:
+                for origin, x_dir, z_dir, rx, ry in stations:
+                    plane = b3d.Plane(origin=origin, x_dir=x_dir, z_dir=z_dir)
+                    with b3d.BuildSketch(plane):
+                        b3d.Ellipse(rx, ry)
+                b3d.loft(ruled=ruled)
+            return bp.part
+
+        def _xz_stations(specs):
+            stations = []
+            for x, z, tx, tz, wy, hz in specs:
+                z_dir = _norm((tx, 0.0, tz))
+                stations.append(((x * scale, 0.0, z * scale), (0.0, 1.0, 0.0), z_dir, wy * scale, hz * scale))
+            return stations
+
+        def _horiz_stations(specs):
+            stations = []
+            for x, y, z, rx_x, ry_y in specs:
+                stations.append(((x * scale, y * scale, z * scale), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), rx_x * scale, ry_y * scale))
+            return stations
+
         parts = []
 
-        # 1. Continuous Spine, Ribcage & Brisket Loft
-        with b3d.BuildPart() as torso:
-            with b3d.BuildSketch(b3d.Plane.YZ.offset(-30.0 * scale)):
-                b3d.Ellipse(x_radius=11.0 * scale, y_radius=12.5 * scale)
-            with b3d.BuildSketch(b3d.Plane.YZ.offset(-15.0 * scale)):
-                b3d.Ellipse(x_radius=9.5 * scale, y_radius=11.0 * scale)
-            with b3d.BuildSketch(b3d.Plane.YZ.offset(2.0 * scale)):
-                b3d.Ellipse(x_radius=12.5 * scale, y_radius=14.5 * scale)
-            with b3d.BuildSketch(b3d.Plane.YZ.offset(18.0 * scale)):
-                b3d.Ellipse(x_radius=13.5 * scale, y_radius=16.0 * scale)
-            with b3d.BuildSketch(b3d.Plane.YZ.offset(26.0 * scale)):
-                b3d.Ellipse(x_radius=11.0 * scale, y_radius=13.0 * scale)
-            b3d.loft()
-        parts.append(torso.part.translate((0, 0, 36.0 * scale)))
+        # 1. Torso: anatomical canine spine, deep chest, withers, tucked flank
+        parts.append(_make_loft(_xz_stations([
+            (-33.0, 45.6, 1.0, 0.0, 1.4, 1.4),
+            (-32.0, 45.8, 1.0, 0.0, 4.4, 3.8),
+            (-29.5, 46.5, 1.0, 0.0, 8.2, 6.5),
+            (-25.0, 47.4, 1.0, 0.0, 11.0, 7.9),
+            (-18.5, 48.0, 1.0, 0.0, 11.6, 8.4),
+            (-10.0, 48.0, 1.0, 0.0, 9.4, 8.0),
+            (-1.0, 46.6, 1.0, 0.0, 11.0, 9.6),
+            (8.5, 44.8, 1.0, 0.0, 12.6, 12.0),
+            (17.5, 45.0, 1.0, 0.0, 13.0, 12.8),
+            (25.0, 44.8, 1.0, 0.0, 10.6, 10.4),
+            (29.5, 44.4, 1.0, 0.0, 7.0, 6.8),
+            (31.6, 44.1, 1.0, 0.0, 3.6, 3.5),
+            (32.5, 44.0, 1.0, 0.0, 1.3, 1.3),
+        ])))
 
-        # 2. Continuous Neck, Head & Muzzle Loft
-        with b3d.BuildPart() as head_neck:
-            with b3d.BuildSketch(b3d.Plane.XY.offset(36.0 * scale)):
-                b3d.Ellipse(x_radius=11.0 * scale, y_radius=10.0 * scale)
-            with b3d.BuildSketch(b3d.Plane.XY.offset(48.0 * scale)):
-                b3d.Ellipse(x_radius=9.5 * scale, y_radius=8.5 * scale)
-            with b3d.BuildSketch(b3d.Plane.XY.offset(58.0 * scale)):
-                b3d.Circle(radius=10.5 * scale)
-            b3d.loft()
-        parts.append(head_neck.part.translate((22.0 * scale, 0, 0)))
+        # 2. Muscular Arched Neck
+        parts.append(_make_loft(_xz_stations([
+            (19.5, 47.5, 0.50, 0.866, 10.2, 11.0),
+            (23.5, 53.5, 0.47, 0.883, 9.4, 10.2),
+            (27.8, 61.5, 0.42, 0.908, 8.1, 8.8),
+            (31.2, 69.2, 0.35, 0.937, 7.3, 7.8),
+            (33.5, 75.5, 0.30, 0.954, 6.6, 7.0),
+        ])))
 
-        # Muzzle / Snout Loft forward from cranium
-        with b3d.BuildPart() as snout:
-            with b3d.BuildSketch(b3d.Plane.YZ.offset(28.0 * scale)):
-                b3d.RectangleRounded(10.0 * scale, 9.0 * scale, 2.5 * scale)
-            with b3d.BuildSketch(b3d.Plane.YZ.offset(38.0 * scale)):
-                b3d.RectangleRounded(7.5 * scale, 7.0 * scale, 2.0 * scale)
-            with b3d.BuildSketch(b3d.Plane.YZ.offset(45.0 * scale)):
-                b3d.RectangleRounded(5.0 * scale, 4.5 * scale, 1.5 * scale)
-            b3d.loft()
-        parts.append(snout.part.translate((0, 0, 54.0 * scale)))
+        # 3. Sculpted Head with Occiput, Stop, and Muzzle
+        tilt_x = math.cos(math.radians(-5.0))
+        tilt_z = math.sin(math.radians(-5.0))
+        parts.append(_make_loft(_xz_stations([
+            (25.0, 79.0, tilt_x, tilt_z, 1.8, 1.8),
+            (26.5, 78.8, tilt_x, tilt_z, 5.4, 5.1),
+            (29.5, 78.4, tilt_x, tilt_z, 8.4, 7.9),
+            (34.5, 78.0, tilt_x, tilt_z, 9.4, 8.5),
+            (38.8, 77.6, tilt_x, tilt_z, 8.6, 8.0),
+            (42.5, 75.3, tilt_x, tilt_z, 6.3, 5.6),
+            (47.5, 74.7, tilt_x, tilt_z, 5.2, 4.8),
+            (52.5, 74.3, tilt_x, tilt_z, 4.3, 4.1),
+            (54.8, 74.3, tilt_x, tilt_z, 2.7, 2.6),
+            (55.7, 74.4, tilt_x, tilt_z, 1.2, 1.2),
+        ])))
 
-        # Nose button
-        with b3d.BuildPart() as nose:
-            with b3d.Locations((45.5 * scale, 0, 54.0 * scale)):
-                b3d.Sphere(radius=2.4 * scale)
-        parts.append(nose.part)
+        # 4. Nose Pad
+        parts.append(_make_loft(_xz_stations([
+            (52.8, 75.8, 1.0, 0.0, 2.2, 1.8),
+            (54.8, 76.0, 1.0, 0.0, 2.7, 2.1),
+            (56.0, 75.9, 1.0, 0.0, 2.1, 1.7),
+            (56.6, 75.8, 1.0, 0.0, 0.9, 0.8),
+        ])))
 
-        # 3. Flapped / Perked Ears
-        for side in [1.0, -1.0]:
-            with b3d.BuildPart() as ear:
-                with b3d.BuildSketch(b3d.Plane.XY.offset(60.0 * scale)):
-                    b3d.Ellipse(x_radius=3.5 * scale, y_radius=5.5 * scale)
-                with b3d.BuildSketch(b3d.Plane.XY.offset(49.0 * scale)):
-                    b3d.Ellipse(x_radius=2.5 * scale, y_radius=3.5 * scale)
-                b3d.loft()
-            ear_rot = ear.part.rotate(b3d.Axis.X, side * 18.0).translate((24.0 * scale, side * 9.5 * scale, 0))
-            parts.append(ear_rot)
+        # 5. Tail: sweeping curve
+        parts.append(_make_loft(_xz_stations([
+            (-26.5, 49.5, -0.74, 0.67, 3.8, 4.0),
+            (-31.5, 53.5, -0.70, 0.71, 3.5, 3.7),
+            (-36.2, 58.2, -0.60, 0.80, 3.0, 3.2),
+            (-40.0, 63.4, -0.47, 0.88, 2.5, 2.7),
+            (-42.8, 68.5, -0.34, 0.94, 1.9, 2.0),
+            (-44.4, 72.5, -0.24, 0.97, 1.2, 1.3),
+            (-44.8, 74.0, -0.20, 0.98, 0.6, 0.6),
+        ])))
 
-        # 4. Front Legs (Shoulder taper down to paw)
-        for side in [1.0, -1.0]:
-            y_pos = side * 10.0 * scale
-            with b3d.BuildPart() as fleg:
-                with b3d.BuildSketch(b3d.Plane.XY.offset(36.0 * scale)):
-                    b3d.Ellipse(x_radius=7.5 * scale, y_radius=6.5 * scale)
-                with b3d.BuildSketch(b3d.Plane.XY.offset(18.0 * scale)):
-                    b3d.Circle(radius=5.0 * scale)
-                with b3d.BuildSketch(b3d.Plane.XY.offset(5.0 * scale)):
-                    b3d.Circle(radius=4.2 * scale)
-                b3d.loft()
-            parts.append(fleg.part.translate((16.0 * scale, y_pos, 0)))
+        # 6. Ears
+        for side in (1.0, -1.0):
+            z_dir = _norm((0.14, 0.24 * side, 0.96))
+            hint_x = (-0.35, 0.94 * side, 0.0)
+            proj = _dot(hint_x, z_dir)
+            x_dir = _norm((hint_x[0] - z_dir[0] * proj, hint_x[1] - z_dir[1] * proj, hint_x[2] - z_dir[2] * proj))
+            specs = [
+                ((32.0 * scale, 4.8 * side * scale, 81.2 * scale), 3.8 * scale, 2.6 * scale),
+                ((32.6 * scale, 6.0 * side * scale, 85.0 * scale), 4.2 * scale, 2.4 * scale),
+                ((33.4 * scale, 7.4 * side * scale, 89.8 * scale), 3.3 * scale, 1.9 * scale),
+                ((34.1 * scale, 8.5 * side * scale, 94.0 * scale), 2.0 * scale, 1.4 * scale),
+                ((34.5 * scale, 9.0 * side * scale, 96.4 * scale), 0.8 * scale, 0.7 * scale),
+            ]
+            ear_stations = [(origin, x_dir, z_dir, rx, ry) for origin, rx, ry in specs]
+            parts.append(_make_loft(ear_stations))
 
-            with b3d.BuildPart() as fpaw:
-                with b3d.BuildSketch(b3d.Plane.XY.offset(4.0 * scale)):
-                    b3d.Ellipse(x_radius=7.5 * scale, y_radius=6.0 * scale)
-                b3d.extrude(amount=4.0 * scale)
-            parts.append(fpaw.part.translate((18.0 * scale, y_pos, 0)))
+        # 7. Forelegs
+        for side in (1.0, -1.0):
+            parts.append(_make_loft(_horiz_stations([
+                (19.5, 7.5 * side, 51.0, 6.2, 4.8),
+                (23.0, 9.8 * side, 42.5, 6.2, 5.2),
+                (19.5, 10.5 * side, 32.5, 5.0, 4.4),
+                (20.8, 10.5 * side, 21.5, 4.3, 3.8),
+                (21.8, 10.5 * side, 12.0, 3.8, 3.4),
+                (23.5, 10.5 * side, 5.0, 4.0, 3.5),
+                (24.0, 10.5 * side, 1.8, 4.0, 3.5),
+            ])))
 
-        # 5. Rear Muscular Haunches & Legs
-        for side in [1.0, -1.0]:
-            y_pos = side * 9.5 * scale
-            with b3d.BuildPart() as rleg:
-                with b3d.BuildSketch(b3d.Plane.XY.offset(35.0 * scale)):
-                    b3d.Ellipse(x_radius=9.0 * scale, y_radius=7.5 * scale)
-                with b3d.BuildSketch(b3d.Plane.XY.offset(20.0 * scale)):
-                    b3d.Circle(radius=6.0 * scale)
-                with b3d.BuildSketch(b3d.Plane.XY.offset(5.0 * scale)):
-                    b3d.Circle(radius=4.5 * scale)
-                b3d.loft()
-            parts.append(rleg.part.translate((-24.0 * scale, y_pos, 0)))
+        # 8. Hind Legs with Angulated Hocks
+        for side in (1.0, -1.0):
+            parts.append(_make_loft(_horiz_stations([
+                (-21.0, 6.8 * side, 51.0, 7.2, 5.0),
+                (-19.5, 9.8 * side, 42.5, 8.0, 5.8),
+                (-16.5, 10.8 * side, 33.5, 5.8, 4.6),
+                (-21.5, 11.0 * side, 25.5, 4.8, 3.9),
+                (-26.5, 11.0 * side, 17.5, 4.2, 3.4),
+                (-26.0, 11.0 * side, 11.0, 3.8, 3.2),
+                (-25.2, 11.0 * side, 5.0, 4.0, 3.4),
+                (-24.8, 11.0 * side, 1.8, 4.0, 3.4),
+            ])))
 
-            with b3d.BuildPart() as rpaw:
-                with b3d.BuildSketch(b3d.Plane.XY.offset(4.0 * scale)):
-                    b3d.Ellipse(x_radius=7.5 * scale, y_radius=5.8 * scale)
-                b3d.extrude(amount=4.0 * scale)
-            parts.append(rpaw.part.translate((-21.0 * scale, y_pos, 0)))
-
-        # 6. Tail
-        with b3d.BuildPart() as tail:
-            with b3d.BuildSketch(b3d.Plane.XY.offset(35.0 * scale)):
-                b3d.Circle(radius=3.8 * scale)
-            with b3d.BuildSketch(b3d.Plane.XY.offset(52.0 * scale)):
-                b3d.Circle(radius=1.8 * scale)
-            b3d.loft()
-        tail_rot = tail.part.rotate(b3d.Axis.Y, 32.0).translate((-32.0 * scale, 0, 5.0 * scale))
-        parts.append(tail_rot)
-
-        # 7. Bed-adhesion Plinth
+        # 9. Plinth Base
         if has_base:
-            with b3d.BuildPart() as plinth:
-                with b3d.BuildSketch(b3d.Plane.XY):
-                    b3d.RectangleRounded(96.0 * scale, 48.0 * scale, 12.0 * scale)
-                b3d.extrude(amount=4.0 * scale)
-            parts.append(plinth.part)
+            parts.append(_make_loft(
+                _horiz_stations([
+                    (0.0, 0.0, 0.0, 52.0, 26.0),
+                    (0.0, 0.0, 4.0, 50.5, 24.5),
+                ]),
+                ruled=True,
+            ))
 
         return b3d.Compound(children=parts)
 
