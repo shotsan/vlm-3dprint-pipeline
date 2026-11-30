@@ -602,8 +602,8 @@
 
         <div class="header-actions">
             <div class="engine-pill" id="enginePill" onclick="openSettingsModal()" title="Click to configure AI / CAD Engine">
-                <div class="status-dot" id="engineDot" style="background: #38bdf8; box-shadow: 0 0 8px #38bdf8;"></div>
-                <span id="engineLabel">Engine: Offline CAD</span>
+                <div class="status-dot" id="engineDot" style="background: #a855f7; box-shadow: 0 0 8px #a855f7;"></div>
+                <span id="engineLabel">Engine: Antigravity (Local Agent)</span>
             </div>
             <div class="printer-pill">
                 <div class="status-dot"></div>
@@ -621,6 +621,10 @@
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
                 .STEP
             </a>
+            <button class="btn-action-ghost" id="btnSlice" onclick="triggerSlice()" title="Generate G-code Toolpaths via OrcaSlicer">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+                Slice Model
+            </button>
             <button class="btn-print" id="btnPrintP1S" onclick="dispatchToBambu()">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>
                 Print on P1S
@@ -734,7 +738,9 @@
             <div class="form-group">
                 <label class="form-label">Active Engine / Provider</label>
                 <select class="form-select" id="providerSelect" onchange="onProviderChange()">
-                    <option value="offline">Offline Deterministic CAD Engine (No API Key Required)</option>
+                    <option value="antigravity">Google Antigravity (Local Terminal Agent - Default)</option>
+                    <option value="claude-cli">Claude Code CLI (Local Terminal Agent)</option>
+                    <option value="offline">Offline Deterministic CAD Engine (No AI)</option>
                     <option value="gemini">Google Gemini (Fast Multimodal 2.0 Flash / Pro)</option>
                     <option value="anthropic">Anthropic Claude (High Fidelity 3.5 Sonnet)</option>
                     <option value="openai">OpenAI GPT-4o (Multimodal Vision)</option>
@@ -766,11 +772,19 @@
             try {
                 const res = await fetch("/api/settings");
                 const data = await res.json();
-                const provider = data.provider || "offline";
+                const provider = data.provider || "antigravity";
                 const label = document.getElementById("engineLabel");
                 const dot = document.getElementById("engineDot");
 
-                if (provider === "offline") {
+                if (provider === "antigravity" || provider === "agy") {
+                    label.innerText = "Engine: Antigravity (Local Agent)";
+                    dot.style.background = "#a855f7";
+                    dot.style.boxShadow = "0 0 8px #a855f7";
+                } else if (provider === "claude-cli") {
+                    label.innerText = "Engine: Claude Code CLI";
+                    dot.style.background = "#f97316";
+                    dot.style.boxShadow = "0 0 8px #f97316";
+                } else if (provider === "offline") {
                     label.innerText = "Engine: Offline CAD";
                     dot.style.background = "#38bdf8";
                     dot.style.boxShadow = "0 0 8px #38bdf8";
@@ -810,7 +824,11 @@
             const keyLbl = document.getElementById("apiKeyLabel");
             const modelInp = document.getElementById("modelInput");
 
-            if (p === "offline") {
+            if (p === "antigravity" || p === "claude-cli") {
+                keyGrp.style.display = "none";
+                modelGrp.style.display = "flex";
+                modelInp.value = p === "antigravity" ? "inherit" : "claude-3-5-sonnet";
+            } else if (p === "offline") {
                 keyGrp.style.display = "none";
                 modelGrp.style.display = "none";
             } else {
@@ -849,22 +867,82 @@
             }
         }
 
+        async function triggerSlice() {
+            const btn = document.getElementById("btnSlice");
+            const originalText = btn.innerHTML;
+            btn.innerHTML = `<span style="animation: spin 1s linear infinite; display: inline-block;">⟳</span> Slicing...`;
+            btn.disabled = true;
+
+            try {
+                const res = await fetch("/api/slice", { method: "POST" });
+                const data = await res.json();
+                if (data.is_sliced) {
+                    const statSlicing = document.getElementById("statSlicing");
+                    if (statSlicing) statSlicing.innerText = "Ready (3MF)";
+                    const statPrintTime = document.getElementById("statPrintTime");
+                    if (statPrintTime) statPrintTime.innerText = data.estimated_time_minutes.toFixed(1) + "m";
+                    const statFilament = document.getElementById("statFilament");
+                    if (statFilament) statFilament.innerText = data.filament_used_grams.toFixed(1) + "g";
+                    appendBubble("assistant", `⚡ **Sliced for Bambu P1S**: ${data.estimated_time_minutes.toFixed(1)} min print time, ${data.filament_used_grams.toFixed(1)}g filament.`);
+                } else {
+                    appendBubble("assistant", `⚠️ Slicing failed: ${data.slicer_status || "OrcaSlicer error"}`);
+                }
+            } catch (err) {
+                appendBubble("assistant", `⚠️ Network error slicing model: ${err.message}`);
+            } finally {
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+            }
+        }
+
         async function resetDesign() {
-            if (!confirm("Start a new CAD design? This will clear the current assembly.")) return;
             try {
                 await fetch("/api/reset", { method: "POST" });
+
+                // 1. Clear 3D Model from Three.js Viewport
+                if (loadedMesh) {
+                    scene.remove(loadedMesh);
+                    if (loadedMesh.geometry) loadedMesh.geometry.dispose();
+                    if (loadedMesh.material) {
+                        if (Array.isArray(loadedMesh.material)) {
+                            loadedMesh.material.forEach(m => m.dispose());
+                        } else {
+                            loadedMesh.material.dispose();
+                        }
+                    }
+                    loadedMesh = null;
+                }
+
+                // 2. Clear HUD & Telemetry
+                const hudPartName = document.getElementById("hudPartName");
+                if (hudPartName) hudPartName.innerText = "Ready for Design";
+                const hudFaces = document.getElementById("hudFaces");
+                if (hudFaces) hudFaces.innerText = "0";
+                const hudVertices = document.getElementById("hudVertices");
+                if (hudVertices) hudVertices.innerText = "0";
+                const hudEnvelope = document.getElementById("hudEnvelope");
+                if (hudEnvelope) hudEnvelope.innerText = "0 × 0 × 0 mm";
+                const statWatertight = document.getElementById("statWatertight");
+                if (statWatertight) statWatertight.innerText = "Ready";
+                const statPrintTime = document.getElementById("statPrintTime");
+                if (statPrintTime) statPrintTime.innerText = "—";
+                const statFilament = document.getElementById("statFilament");
+                if (statFilament) statFilament.innerText = "—";
+
+                // 3. Reset Chat Stream
                 document.getElementById("chatStream").innerHTML = `
                     <div class="msg-row">
                         <div class="avatar assistant">✦</div>
                         <div class="bubble assistant">
-                            <strong>Session reset.</strong> What component would you like to synthesize?<br>
-                            Click a template below or type a description:
+                            <strong>Session reset.</strong> Connected to <strong>Antigravity AI</strong>.<br>
+                            What component or botanical design would you like to synthesize?<br>
+                            Click a template below or type your description:
                             <div class="suggestions-row">
+                                <div class="suggestion-chip" onclick="applySuggestion('Design a blooming rose flower 60mm diameter and 40mm height')">🌹 Blooming Rose</div>
                                 <div class="suggestion-chip" onclick="applySuggestion('Design a spur gear with 24 teeth and 5mm bore')">⚙️ Spur Gear (24T)</div>
-                                <div class="suggestion-chip" onclick="applySuggestion('Design a toy aeroplane with 140mm wingspan')">✈️ Toy Aeroplane</div>
-                                <div class="suggestion-chip" onclick="applySuggestion('Design an L-bracket 40x40mm with M4 screw hole')">📐 L-Bracket 40x40</div>
+                                <div class="suggestion-chip" onclick="applySuggestion('Design an organic bird figurine 50mm wingspan')">🐦 Organic Bird</div>
                                 <div class="suggestion-chip" onclick="applySuggestion('Design an electronics enclosure box 100x70x35mm')">📦 Enclosure Box</div>
-                                <div class="suggestion-chip" onclick="applySuggestion('Design an 80x60mm adapter plate with 608 bearing and M3 screw holes')">🔲 Mounting Plate 80x60</div>
+                                <div class="suggestion-chip" onclick="applySuggestion('Design an L-bracket 40x40mm with M4 screw hole')">📐 L-Bracket 40x40</div>
                             </div>
                         </div>
                     </div>

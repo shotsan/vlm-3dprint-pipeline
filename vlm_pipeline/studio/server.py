@@ -58,21 +58,25 @@ class SettingsUpdate(BaseModel):
 @app.get("/api/settings")
 async def get_settings():
     """Returns current active VLM / CAD engine status."""
+    has_cli = vlm_client.provider in ["antigravity", "agy", "claude-cli", "claude_cli"]
     has_key = bool(
         vlm_client.api_key
         or os.getenv("GEMINI_API_KEY")
         or os.getenv("ANTHROPIC_API_KEY")
         or os.getenv("OPENAI_API_KEY")
+        or has_cli
     )
     return {
-        "provider": vlm_client.provider or "offline",
+        "provider": vlm_client.provider or "antigravity",
         "model": vlm_client.model,
         "has_api_key": has_key,
         "available_providers": [
-            {"id": "offline", "name": "Offline Deterministic CAD Engine (No API Key)", "models": ["parametric-rules-v1"]},
-            {"id": "gemini", "name": "Google Gemini (Fast Multimodal)", "models": ["gemini-2.0-flash", "gemini-1.5-pro"]},
-            {"id": "anthropic", "name": "Anthropic Claude (High Fidelity)", "models": ["claude-3-5-sonnet-20241022"]},
-            {"id": "openai", "name": "OpenAI GPT-4o (Vision)", "models": ["gpt-4o", "gpt-4o-mini"]}
+            {"id": "antigravity", "name": "Google Antigravity (Local Terminal Agent - Default)", "models": ["inherit", "gemini-2.0-flash"]},
+            {"id": "claude-cli", "name": "Claude Code CLI (Local Terminal Agent)", "models": ["claude-3-5-sonnet"]},
+            {"id": "offline", "name": "Offline Deterministic CAD Engine (No AI)", "models": ["parametric-rules-v1"]},
+            {"id": "gemini", "name": "Google Gemini API (Cloud)", "models": ["gemini-2.0-flash", "gemini-1.5-pro"]},
+            {"id": "anthropic", "name": "Anthropic Claude API (Cloud)", "models": ["claude-3-5-sonnet-20241022"]},
+            {"id": "openai", "name": "OpenAI GPT-4o API (Cloud)", "models": ["gpt-4o", "gpt-4o-mini"]}
         ]
     }
 
@@ -106,6 +110,10 @@ async def reset_session():
     state.assembly_plan = None
     state.image_path = None
     state.chat_history = []
+    state.stl_path = None
+    state.step_path = None
+    state.sliced_3mf_path = None
+    state.telemetry = {}
     return {"status": "success", "message": "Session reset. Ready for new component design."}
 
 
@@ -148,121 +156,180 @@ async def upload_image(file: UploadFile = File(...)):
 class ChatRequest(BaseModel):
     message: str
     mode: str = "deterministic"  # "deterministic" or "generative"
+    slice: bool = False  # Only slice when explicitly requested
 
 
 @app.post("/api/chat")
 async def chat_iterate(req: ChatRequest):
-    """Processes multimodal chat prompt, updates CAD plan, compiles 3D geometry, and slices."""
-    user_msg = req.message.strip()
-    if not user_msg and not state.image_path:
-        raise HTTPException(status_code=400, detail="Please provide a message or upload an image.")
+    """Processes multimodal chat prompt, updates CAD plan, and compiles 3D geometry."""
+    try:
+        user_msg = req.message.strip()
+        if not user_msg and not state.image_path:
+            raise HTTPException(status_code=400, detail="Please provide a message or upload an image.")
 
-    state.chat_history.append({"role": "user", "content": user_msg})
+        state.chat_history.append({"role": "user", "content": user_msg})
 
-    # Check if using offline parametric engine or cloud VLM
-    has_cloud_key = bool(
-        vlm_client.api_key
-        or os.getenv("GEMINI_API_KEY")
-        or os.getenv("ANTHROPIC_API_KEY")
-        or os.getenv("OPENAI_API_KEY")
-    )
-    is_offline = (vlm_client.provider == "offline") or not has_cloud_key
+        # Check if user explicitly asked for slicing in natural language or flag
+        explicit_slice = req.slice or any(w in user_msg.lower() for w in ["slice", "gcode", "prepare print", "toolpath", "generate 3mf"])
 
-    from vlm_pipeline.workflow.parametric_interpreter import DeterministicParametricInterpreter
-
-    if is_offline:
-        # High-performance local deterministic parametric interpreter
-        plan, assistant_reply = DeterministicParametricInterpreter.process_prompt(
-            prompt=user_msg,
-            current_plan=state.assembly_plan
+        # Check if using offline parametric engine, local AI agent CLI, or cloud VLM
+        has_cli_agent = vlm_client.provider in ["antigravity", "agy", "antigravity-cli", "claude-cli", "claude_cli"]
+        has_cloud_key = bool(
+            vlm_client.api_key
+            or os.getenv("GEMINI_API_KEY")
+            or os.getenv("ANTHROPIC_API_KEY")
+            or os.getenv("OPENAI_API_KEY")
         )
-        state.assembly_plan = plan
-    else:
-        # Cloud Multimodal VLM (Gemini, Claude, GPT-4o)
-        if state.assembly_plan is None:
-            if not state.image_path:
-                sample_img = SESSION_DIR / "sample.png"
-                from PIL import Image
-                Image.new("RGB", (400, 400), (240, 240, 240)).save(sample_img)
-                state.image_path = sample_img
+        is_offline = (vlm_client.provider == "offline") or (not has_cloud_key and not has_cli_agent)
 
-            flow = DeterministicTaskFlow(vlm_client=vlm_client)
-            plan = flow.step1_extract_assembly_plan(state.image_path, user_guidance=user_msg)
+        from vlm_pipeline.workflow.parametric_interpreter import DeterministicParametricInterpreter
+
+        if is_offline:
+            plan, assistant_reply = DeterministicParametricInterpreter.process_prompt(
+                prompt=user_msg,
+                current_plan=state.assembly_plan
+            )
             state.assembly_plan = plan
-            assistant_reply = f"Generated mechanical assembly: **{plan.part_name}** ({len(plan.components)} components)."
         else:
-            iteration_prompt = f"""Update the existing AssemblyPlan based on user request:
+            try:
+                if state.assembly_plan is None:
+                    if not state.image_path:
+                        sample_img = SESSION_DIR / "sample.png"
+                        from PIL import Image
+                        Image.new("RGB", (400, 400), (240, 240, 240)).save(sample_img)
+                        state.image_path = sample_img
+
+                    flow = DeterministicTaskFlow(vlm_client=vlm_client)
+                    plan = flow.step1_extract_assembly_plan(state.image_path, user_guidance=user_msg)
+                    state.assembly_plan = plan
+                    assistant_reply = f"Generated mechanical assembly: **{plan.part_name}** ({len(plan.components)} components)."
+                else:
+                    iteration_prompt = f"""Update the existing AssemblyPlan based on user request:
 User Feedback: "{user_msg}"
 
 Current AssemblyPlan:
 {state.assembly_plan.model_dump_json(indent=2)}
 """
-            img_paths = [state.image_path] if state.image_path and state.image_path.exists() else []
-            raw_output = vlm_client.complete_multimodal(
-                prompt=iteration_prompt,
-                image_paths=img_paths,
-                system_prompt=ITERATION_SYSTEM_PROMPT,
-                temperature=0.0
+                    img_paths = [state.image_path] if state.image_path and state.image_path.exists() else []
+                    raw_output = vlm_client.complete_multimodal(
+                        prompt=iteration_prompt,
+                        image_paths=img_paths,
+                        system_prompt=ITERATION_SYSTEM_PROMPT,
+                        temperature=0.0
+                    )
+
+                    cleaned = raw_output.strip()
+                    if "```json" in cleaned:
+                        cleaned = cleaned.split("```json")[1].split("```")[0].strip()
+                    elif "```" in cleaned:
+                        cleaned = cleaned.split("```")[1].split("```")[0].strip()
+                    match = re.search(r"\{[\s\S]*\}", cleaned)
+                    if match:
+                        plan_dict = json.loads(match.group(0))
+                        state.assembly_plan = AssemblyPlan(**plan_dict)
+                        assistant_reply = f"Applied iterative revisions to **{state.assembly_plan.part_name}**."
+                    else:
+                        assistant_reply = "Updated assembly parameters."
+            except Exception as e:
+                # Graceful fallback: synthesize plan using interpreter rather than crashing with 500
+                print(f"[Studio AI Fallback] {e}. Falling back to parametric engine.")
+                plan, assistant_reply = DeterministicParametricInterpreter.process_prompt(
+                    prompt=user_msg,
+                    current_plan=state.assembly_plan
+                )
+                state.assembly_plan = plan
+                assistant_reply = f"Synthesized **{plan.part_name}** (Fallback mode due to CLI latency: {str(e)[:80]})."
+
+        # 2. Compile Updated Geometry via OpenCASCADE
+        cad_outputs = AssemblyCompiler.compile_to_cad(state.assembly_plan, SESSION_DIR / "cad")
+        state.stl_path = cad_outputs["stl"]
+        state.step_path = cad_outputs["step"]
+
+        # 3. Printability Audit
+        audit = FallbackMeshEngine.audit_stl(state.stl_path)
+
+        # 4. Slicing Step: Only run if explicitly requested!
+        if explicit_slice:
+            slice_res = slicer.slice_to_3mf(
+                input_model_path=state.stl_path,
+                output_dir=SESSION_DIR / "sliced",
+                filament_type=getattr(state.assembly_plan, "target_material", "PLA"),
+                layer_height=config.print_quality.layer_height_mm,
+                enable_tree_supports=config.print_quality.enable_tree_supports
             )
+            state.sliced_3mf_path = Path(slice_res.output_3mf_path) if (slice_res.success and slice_res.output_3mf_path) else None
+            is_sliced = slice_res.success
+            slicer_status = "Ready (OrcaSlicer 3MF)" if slice_res.success else "Slicer Missing / Failed"
+            est_time = slice_res.estimated_time_minutes
+            filament_grams = slice_res.filament_used_grams
+            assistant_reply += f"\n\n⚡ **Sliced for Bambu P1S**: {est_time:.1f} min print time, {filament_grams:.1f}g filament."
+        else:
+            is_sliced = False
+            slicer_status = "Pending Explicit Request (Click 'Slice' to prepare toolpaths)"
+            est_time = 0.0
+            filament_grams = 0.0
 
-            import re
-            cleaned = raw_output.strip()
-            if "```json" in cleaned:
-                cleaned = cleaned.split("```json")[1].split("```")[0].strip()
-            elif "```" in cleaned:
-                cleaned = cleaned.split("```")[1].split("```")[0].strip()
-            match = re.search(r"\{[\s\S]*\}", cleaned)
-            if match:
-                plan_dict = json.loads(match.group(0))
-                state.assembly_plan = AssemblyPlan(**plan_dict)
-                assistant_reply = f"Applied iterative revisions to **{state.assembly_plan.part_name}**."
-            else:
-                assistant_reply = "Updated assembly parameters."
+        # Telemetry
+        state.telemetry = {
+            "part_name": getattr(state.assembly_plan, "part_name", "model"),
+            "is_watertight": audit.is_watertight,
+            "non_manifold_edges": audit.non_manifold_edges,
+            "overhang_faces": audit.overhang_faces_exceeding_threshold,
+            "is_sliced": is_sliced,
+            "slicer_status": slicer_status,
+            "estimated_time_minutes": est_time,
+            "filament_used_grams": filament_grams,
+            "step_size_bytes": state.step_path.stat().st_size if (state.step_path and state.step_path.exists()) else 0,
+            "stl_size_bytes": state.stl_path.stat().st_size if (state.stl_path and state.stl_path.exists()) else 0,
+        }
 
-    # 2. Compile Updated Geometry via OpenCASCADE
-    cad_outputs = AssemblyCompiler.compile_to_cad(state.assembly_plan, SESSION_DIR / "cad")
-    state.stl_path = cad_outputs["stl"]
-    state.step_path = cad_outputs["step"]
+        state.chat_history.append({"role": "assistant", "content": assistant_reply})
 
-    # 3. Printability Audit
-    audit = FallbackMeshEngine.audit_stl(state.stl_path)
+        return {
+            "status": "success",
+            "reply": assistant_reply,
+            "plan": state.assembly_plan.model_dump() if hasattr(state.assembly_plan, "model_dump") else {},
+            "telemetry": state.telemetry,
+            "stl_url": "/api/model.stl",
+            "has_sliced_3mf": state.sliced_3mf_path is not None
+        }
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        return JSONResponse(
+            status_code=500,
+            content={"status": "error", "reply": f"⚠️ Synthesis error: {str(exc)}"}
+        )
 
-    # 4. Real Headless Slicing via OrcaSlicer / Bambu Studio CLI
+
+@app.post("/api/slice")
+async def trigger_slice():
+    """Explicit on-demand slicing endpoint: generates G-code toolpaths via OrcaSlicer CLI."""
+    if not state.stl_path or not state.stl_path.exists():
+        raise HTTPException(status_code=400, detail="No 3D model loaded to slice. Please generate a model first.")
+
+    target_mat = getattr(state.assembly_plan, "target_material", "PLA") if state.assembly_plan else "PLA"
     slice_res = slicer.slice_to_3mf(
         input_model_path=state.stl_path,
         output_dir=SESSION_DIR / "sliced",
-        filament_type=state.assembly_plan.target_material,
+        filament_type=target_mat,
         layer_height=config.print_quality.layer_height_mm,
         enable_tree_supports=config.print_quality.enable_tree_supports
     )
     state.sliced_3mf_path = Path(slice_res.output_3mf_path) if (slice_res.success and slice_res.output_3mf_path) else None
 
-    # Telemetry
-    state.telemetry = {
-        "part_name": state.assembly_plan.part_name,
-        "is_watertight": audit.is_watertight,
-        "non_manifold_edges": audit.non_manifold_edges,
-        "overhang_faces": audit.overhang_faces_exceeding_threshold,
-        "is_sliced": slice_res.success,
-        "slicer_status": "Ready (OrcaSlicer 3MF)" if slice_res.success else "Slicer Missing / Failed",
-        "estimated_time_minutes": slice_res.estimated_time_minutes,
-        "filament_used_grams": slice_res.filament_used_grams,
-        "step_size_bytes": state.step_path.stat().st_size if state.step_path else 0,
-        "stl_size_bytes": state.stl_path.stat().st_size if state.stl_path else 0,
-    }
-
-    if not slice_res.success:
-        assistant_reply += "\n\n⚠️ **Slicer Warning**: OrcaSlicer CLI is not detected or slicing failed. A real 3MF toolpath could not be generated. Please run `vlm-print setup-slicer` on your machine."
-
-    state.chat_history.append({"role": "assistant", "content": assistant_reply})
+    state.telemetry["is_sliced"] = slice_res.success
+    state.telemetry["slicer_status"] = "Ready (OrcaSlicer 3MF)" if slice_res.success else "Slicing Failed"
+    state.telemetry["estimated_time_minutes"] = slice_res.estimated_time_minutes
+    state.telemetry["filament_used_grams"] = slice_res.filament_used_grams
 
     return {
-        "status": "success",
-        "reply": assistant_reply,
-        "plan": state.assembly_plan.model_dump(),
-        "telemetry": state.telemetry,
-        "stl_url": "/api/model.stl",
-        "has_sliced_3mf": bool(state.sliced_3mf_path and state.sliced_3mf_path.exists())
+        "status": "success" if slice_res.success else "failed",
+        "is_sliced": slice_res.success,
+        "slicer_status": state.telemetry["slicer_status"],
+        "estimated_time_minutes": slice_res.estimated_time_minutes,
+        "filament_used_grams": slice_res.filament_used_grams,
+        "has_sliced_3mf": state.sliced_3mf_path is not None
     }
 
 

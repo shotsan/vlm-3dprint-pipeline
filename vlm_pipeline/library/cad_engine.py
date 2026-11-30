@@ -957,89 +957,97 @@ class GenerativeCADBuilder:
         return p.part
 
     @staticmethod
+    @staticmethod
     def build_rose_flower(
         bloom_diameter: float = 70.0,
         height_mm: float = 45.0,
         has_base: bool = True
     ) -> b3d.Part:
-        """Constructs an organic blooming rose flower with multi-tiered curved petals and bed adhesion calyx."""
-        with b3d.BuildPart() as rose:
-            base_r = max(10.0, bloom_diameter * 0.22)
-            # 1. Base Calyx & Pedestal (flat base for bed adhesion)
+        """Constructs an authentic organic blooming rose flower with cupped petals in Fibonacci spiral and flat calyx."""
+        scale = bloom_diameter / 65.0
+        h_scale = height_mm / 42.0
+
+        parts = []
+
+        # 1. Base pedestal & calyx for 3D print bed adhesion
+        with b3d.BuildPart() as pedestal:
             with b3d.BuildSketch(b3d.Plane.XY):
-                b3d.Circle(radius=base_r)
-            b3d.extrude(amount=4.0)
+                b3d.Circle(radius=12.0 * scale)
+            b3d.extrude(amount=3.0)
 
-            # 2. Calyx Cup Transition
-            with b3d.BuildSketch(b3d.Plane.XY.offset(4.0)):
-                b3d.Circle(radius=base_r * 0.9)
-            with b3d.BuildSketch(b3d.Plane.XY.offset(12.0)):
-                b3d.Circle(radius=base_r * 0.6)
+            with b3d.BuildSketch(b3d.Plane.XY.offset(3.0)):
+                b3d.Circle(radius=12.0 * scale)
+            with b3d.BuildSketch(b3d.Plane.XY.offset(10.0 * h_scale)):
+                b3d.Circle(radius=7.0 * scale)
             b3d.loft()
+        parts.append(pedestal.part)
 
-            # 3. Central Heart / Inner Bud
-            with b3d.BuildSketch(b3d.Plane.XY.offset(10.0)):
-                b3d.Circle(radius=base_r * 0.45)
-            with b3d.BuildSketch(b3d.Plane.XY.offset(height_mm * 0.85)):
-                b3d.Circle(radius=2.0)
+        # 2. Central bud core (ensures solid interior, no hollow trap)
+        with b3d.BuildPart() as core:
+            with b3d.BuildSketch(b3d.Plane.XY.offset(8.0 * h_scale)):
+                b3d.Circle(radius=5.5 * scale)
+            with b3d.BuildSketch(b3d.Plane.XY.offset(36.0 * h_scale)):
+                b3d.Circle(radius=1.8 * scale)
             b3d.loft()
+        parts.append(core.part)
 
-            def make_petal_solid(r_bot, flare_deg, arc_deg, h_petal, z_start, thick=1.8):
-                with b3d.BuildPart() as p:
-                    with b3d.BuildSketch(b3d.Plane.XY.offset(z_start)):
+        # Helper: build cupped spoon petal via compound-curved cross-section loft
+        def build_cupped_petal(w_base, w_mid, w_tip, cup_mid, cup_tip, h_petal, thick=1.4):
+            sections = [
+                (0.0, w_base, 0.0, thick),
+                (h_petal * 0.55, w_mid, cup_mid, thick * 1.1),
+                (h_petal, w_tip, cup_tip, thick * 0.85)
+            ]
+            with b3d.BuildPart() as p:
+                for z, w, cup, t in sections:
+                    with b3d.BuildSketch(b3d.Plane.XY.offset(z)):
+                        p1 = (-w / 2.0, 0.0)
+                        p2 = (0.0, cup)
+                        p3 = (w / 2.0, 0.0)
+
+                        p1_o = (-w / 2.0, t)
+                        p2_o = (0.0, cup + t)
+                        p3_o = (w / 2.0, t)
+
                         with b3d.BuildLine():
-                            b3d.CenterArc(center=(0, 0), radius=r_bot, start_angle=-arc_deg/2, arc_size=arc_deg)
-                            b3d.CenterArc(center=(0, 0), radius=r_bot + thick, start_angle=arc_deg/2, arc_size=-arc_deg)
-                            r1, r2 = r_bot, r_bot + thick
-                            a_half = math.radians(arc_deg / 2)
-                            b3d.Line((r1 * math.cos(a_half), -r1 * math.sin(a_half)), (r2 * math.cos(a_half), -r2 * math.sin(a_half)))
-                            b3d.Line((r1 * math.cos(a_half), r1 * math.sin(a_half)), (r2 * math.cos(a_half), r2 * math.sin(a_half)))
+                            b3d.Spline([p1, p2, p3])
+                            b3d.Line(p3, p3_o)
+                            b3d.Spline([p3_o, p2_o, p1_o])
+                            b3d.Line(p1_o, p1)
                         b3d.make_face()
+                b3d.loft()
+            return p.part
 
-                    r_top = r_bot + h_petal * math.tan(math.radians(flare_deg))
-                    with b3d.BuildSketch(b3d.Plane.XY.offset(z_start + h_petal)):
-                        with b3d.BuildLine():
-                            b3d.CenterArc(center=(0, 0), radius=r_top, start_angle=-arc_deg*1.2/2, arc_size=arc_deg*1.2)
-                            b3d.CenterArc(center=(0, 0), radius=r_top + thick*0.7, start_angle=arc_deg*1.2/2, arc_size=-arc_deg*1.2)
-                            r1_t, r2_t = r_top, r_top + thick*0.7
-                            a_t = math.radians(arc_deg * 1.2 / 2)
-                            b3d.Line((r1_t * math.cos(a_t), -r1_t * math.sin(a_t)), (r2_t * math.cos(a_t), -r2_t * math.sin(a_t)))
-                            b3d.Line((r1_t * math.cos(a_t), r1_t * math.sin(a_t)), (r2_t * math.cos(a_t), r2_t * math.sin(a_t)))
-                        b3d.make_face()
-                    b3d.loft()
-                return p.part
+        # Whorl 1: Inner tight bud petals (4 petals)
+        for i in range(4):
+            ang = i * (360.0 / 4) + 10.0
+            pet = build_cupped_petal(5.0 * scale, 13.0 * scale, 9.0 * scale, 3.0 * scale, 1.2 * scale, 28.0 * h_scale, thick=1.4)
+            placed = pet.rotate(b3d.Axis.X, -6.0).translate((0, 3.5 * scale, 9.0 * h_scale)).rotate(b3d.Axis.Z, ang)
+            parts.append(placed)
 
-            # Tier 1: Inner Whorl (3 spiral petals)
-            tier1_count = 3
-            t1_r = base_r * 0.4
-            t1_h = height_mm * 0.70
-            for i in range(tier1_count):
-                angle = i * (360.0 / tier1_count) + 15.0
-                pet = make_petal_solid(r_bot=t1_r, flare_deg=8.0, arc_deg=130.0, h_petal=t1_h, z_start=10.0, thick=2.0)
-                pet_rot = pet.rotate(b3d.Axis.Z, angle)
-                b3d.add(pet_rot)
+        # Whorl 2: Mid bloom cupped petals (6 petals)
+        for i in range(6):
+            ang = i * (360.0 / 6) + 35.0
+            pet = build_cupped_petal(7.0 * scale, 20.0 * scale, 16.0 * scale, 5.5 * scale, 3.0 * scale, 25.0 * h_scale, thick=1.5)
+            placed = pet.rotate(b3d.Axis.X, 18.0).translate((0, 8.0 * scale, 7.5 * h_scale)).rotate(b3d.Axis.Z, ang)
+            parts.append(placed)
 
-            # Tier 2: Middle Whorl (5 petals)
-            tier2_count = 5
-            t2_r = base_r * 0.65
-            t2_h = height_mm * 0.82
-            for i in range(tier2_count):
-                angle = i * (360.0 / tier2_count) + 36.0
-                pet = make_petal_solid(r_bot=t2_r, flare_deg=18.0, arc_deg=90.0, h_petal=t2_h, z_start=8.0, thick=2.2)
-                pet_rot = pet.rotate(b3d.Axis.Z, angle)
-                b3d.add(pet_rot)
+        # Whorl 3: Outer blooming petals (7 petals)
+        for i in range(7):
+            ang = i * (360.0 / 7) + 15.0
+            pet = build_cupped_petal(9.0 * scale, 28.0 * scale, 22.0 * scale, 7.5 * scale, 2.0 * scale, 23.0 * h_scale, thick=1.6)
+            placed = pet.rotate(b3d.Axis.X, 36.0).translate((0, 14.0 * scale, 6.0 * h_scale)).rotate(b3d.Axis.Z, ang)
+            parts.append(placed)
 
-            # Tier 3: Outer Whorl (7 blooming petals)
-            tier3_count = 7
-            t3_r = base_r * 0.95
-            t3_h = height_mm * 0.92
-            for i in range(tier3_count):
-                angle = i * (360.0 / tier3_count) + 20.0
-                pet = make_petal_solid(r_bot=t3_r, flare_deg=28.0, arc_deg=75.0, h_petal=t3_h, z_start=6.0, thick=2.4)
-                pet_rot = pet.rotate(b3d.Axis.Z, angle)
-                b3d.add(pet_rot)
+        # Whorl 4: Outermost flaring petals (6 petals)
+        for i in range(6):
+            ang = i * (360.0 / 6) + 48.0
+            pet = build_cupped_petal(11.0 * scale, 32.0 * scale, 24.0 * scale, 8.0 * scale, 0.5 * scale, 19.0 * h_scale, thick=1.6)
+            placed = pet.rotate(b3d.Axis.X, 52.0).translate((0, 18.0 * scale, 5.0 * h_scale)).rotate(b3d.Axis.Z, ang)
+            parts.append(placed)
 
-        return rose.part
+        # Combine all organic components into a unified B-Rep compound
+        return b3d.Compound(children=parts)
 
     @classmethod
     def build_generative_plan(cls, plan) -> b3d.Part:

@@ -226,10 +226,10 @@ class VLMClient:
         if system_prompt:
             full_prompt = f"{system_prompt}\n\n{prompt}"
 
-        # Run via agy -p (non-interactive single prompt)
-        cmd = [agy_bin, "-p", full_prompt]
+        # Run via agy -p (non-interactive single prompt with permissions bypassed for automated CAD generation)
+        cmd = [agy_bin, "--dangerously-skip-permissions", "-p", full_prompt]
 
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         if proc.returncode != 0:
             raise RuntimeError(f"Antigravity CLI execution failed (exit {proc.returncode}): {proc.stderr}")
         return proc.stdout.strip()

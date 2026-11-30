@@ -44,11 +44,18 @@ class DeterministicTaskFlow:
         self.slicer = HeadlessSlicer()
         self.bambu = BambuPrinterController()
 
-    def _format_catalog_summary(self) -> str:
+    def _format_catalog_summary(self, user_guidance: str = "") -> str:
         lines = []
+        guidance_lower = user_guidance.lower() if user_guidance else ""
         for name, comp in COMPONENT_CATALOG.items():
-            params_str = ", ".join(f"{p.name}: {p.type} (min={p.min_val}, max={p.max_val})" for p in comp.parameters)
-            lines.append(f"- {name} [{comp.category}]: {comp.description}\n  Parameters: {params_str}")
+            # Include primitives, structural standards, and category matches for fast agent reasoning
+            is_relevant = (
+                comp.category in ["primitives", "structural"]
+                or any(w in guidance_lower for w in [name, comp.category] + comp.description.lower().split()[:3])
+            )
+            if is_relevant or len(lines) < 20:
+                param_names = [p.name for p in comp.parameters]
+                lines.append(f"- {name} [{comp.category}]: {comp.description} (params: {', '.join(param_names)})")
         return "\n".join(lines)
 
     def step1_extract_assembly_plan(
@@ -58,7 +65,7 @@ class DeterministicTaskFlow:
     ) -> AssemblyPlan:
         """State 1: Constrained slot-filling into strictly-typed AssemblyPlan."""
         sys_prompt = SLOT_FILLING_SYSTEM_PROMPT.format(
-            catalog_summary=self._format_catalog_summary()
+            catalog_summary=self._format_catalog_summary(user_guidance)
         )
 
         user_prompt = f"""Extract the assembly plan from this image.
