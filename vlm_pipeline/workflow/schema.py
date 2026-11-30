@@ -26,9 +26,23 @@ class ComponentInstance(BaseModel):
     """An instantiated building block in the assembly."""
     instance_id: str
     component_type: str
-    operation: Literal["BASE", "UNION", "DIFFERENCE", "INTERSECT"] = "UNION"
+    operation: str = "UNION"
     parameters: Dict[str, Any] = Field(default_factory=dict)
     transform: Transform3D = Field(default_factory=Transform3D)
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            op = str(data.get("operation", "UNION")).upper()
+            if op in ["SUBTRACT", "SUBTRACTION", "CUT"]:
+                data["operation"] = "DIFFERENCE"
+            elif op in ["ADD", "JOIN", "FUSE"]:
+                data["operation"] = "UNION"
+            elif op in ["INTERSECTION"]:
+                data["operation"] = "INTERSECT"
+            data["operation"] = op if op in ["BASE", "UNION", "DIFFERENCE", "INTERSECT"] else "UNION"
+        return data
 
     @model_validator(mode="after")
     def validate_against_catalog(self):
@@ -89,7 +103,7 @@ class GenerativeCADPlan(BaseModel):
     """Complete declarative generative CAD plan supporting arbitrary organic & mechanical geometry."""
     part_name: str
     description: str
-    target_material: Literal["PLA", "PETG", "ABS", "ASA"] = "PLA"
+    target_material: str = "PLA"
     features: List[GenerativeFeature] = Field(
         min_length=1,
         description="Ordered sequence of generative CAD features"
@@ -114,7 +128,7 @@ class AssemblyPlan(BaseModel):
     """Complete declarative assembly plan."""
     part_name: str
     description: str
-    target_material: Literal["PLA", "PETG", "ABS", "ASA"] = "PLA"
+    target_material: str = "PLA"
     components: List[ComponentInstance] = Field(
         min_length=1,
         description="List of component building blocks to assemble"
@@ -171,7 +185,7 @@ class GenerativeCADPlan(BaseModel):
     """Complete declarative generative CAD plan supporting arbitrary organic & mechanical geometry."""
     part_name: str
     description: str
-    target_material: Literal["PLA", "PETG", "ABS", "ASA"] = "PLA"
+    target_material: str = "PLA"
     features: List[GenerativeFeature] = Field(
         min_length=1,
         description="Ordered sequence of generative CAD features"
