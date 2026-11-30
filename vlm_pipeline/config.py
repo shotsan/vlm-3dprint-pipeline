@@ -32,10 +32,10 @@ class PrintQualityConfig(BaseModel):
 
 class PipelineConfig(BaseModel):
     """Global pipeline settings."""
-    # LLM/VLM Provider: "openai", "anthropic", or "local"
-    vlm_provider: str = Field(default_factory=lambda: os.getenv("VLM_PROVIDER", "anthropic"))
+    # LLM/VLM Provider: "antigravity", "claude-cli", "anthropic", "gemini", or "openai"
+    vlm_provider: str = Field(default_factory=lambda: os.getenv("VLM_PROVIDER", "antigravity"))
     vlm_model: str = Field(
-        default_factory=lambda: os.getenv("VLM_MODEL", "claude-3-5-sonnet-20241022")
+        default_factory=lambda: os.getenv("VLM_MODEL", "inherit")
     )
     vlm_api_key: str = Field(
         default_factory=lambda: os.getenv("VLM_API_KEY", os.getenv("ANTHROPIC_API_KEY", os.getenv("OPENAI_API_KEY", "")))

@@ -71,6 +71,70 @@ class AssemblyCompiler:
                 sides=params.get("sides", 6),
                 height_z=params.get("height_z", 20.0)
             )
+        elif b_type == "sphere_primitive":
+            part = IndustrialCADBuilder.build_sphere_primitive(
+                radius=params.get("radius", 20.0),
+                hemisphere=params.get("hemisphere", False)
+            )
+        elif b_type == "torus_primitive":
+            part = IndustrialCADBuilder.build_torus_primitive(
+                major_radius=params.get("major_radius", 30.0),
+                minor_radius=params.get("minor_radius", 8.0)
+            )
+        elif b_type == "capsule_primitive":
+            part = IndustrialCADBuilder.build_capsule_primitive(
+                radius=params.get("radius", 12.0),
+                length_z=params.get("length_z", 30.0)
+            )
+        elif b_type == "pyramid_primitive":
+            part = IndustrialCADBuilder.build_pyramid_primitive(
+                base_radius=params.get("base_radius", 25.0),
+                height_z=params.get("height_z", 35.0),
+                sides=params.get("sides", 4)
+            )
+        elif b_type == "frustum_pyramid_primitive":
+            part = IndustrialCADBuilder.build_frustum_pyramid_primitive(
+                bottom_size=params.get("bottom_size", 40.0),
+                top_size=params.get("top_size", 20.0),
+                height_z=params.get("height_z", 30.0),
+                sides=params.get("sides", 4)
+            )
+        elif b_type == "ellipsoid_primitive":
+            part = IndustrialCADBuilder.build_ellipsoid_primitive(
+                radius_x=params.get("radius_x", 25.0),
+                radius_z=params.get("radius_z", 35.0)
+            )
+        elif b_type == "trapezoidal_prism":
+            part = IndustrialCADBuilder.build_trapezoidal_prism(
+                bottom_width=params.get("bottom_width", 50.0),
+                top_width=params.get("top_width", 25.0),
+                height_z=params.get("height_z", 30.0),
+                depth_y=params.get("depth_y", 35.0)
+            )
+        elif b_type == "slot_oval_prism":
+            part = IndustrialCADBuilder.build_slot_oval_prism(
+                length_x=params.get("length_x", 60.0),
+                width_y=params.get("width_y", 25.0),
+                height_z=params.get("height_z", 15.0)
+            )
+        elif b_type == "torus_elbow_pipe":
+            part = IndustrialCADBuilder.build_torus_elbow_pipe(
+                bend_radius=params.get("bend_radius", 30.0),
+                outer_dia=params.get("outer_dia", 18.0),
+                inner_dia=params.get("inner_dia", 14.0),
+                angle_deg=params.get("angle_deg", 90.0)
+            )
+        elif b_type == "paraboloid_dish_primitive":
+            part = IndustrialCADBuilder.build_paraboloid_dish_primitive(
+                rim_radius=params.get("rim_radius", 35.0),
+                height_z=params.get("height_z", 20.0),
+                wall_thickness=params.get("wall_thickness", 2.4)
+            )
+        elif b_type == "teardrop_primitive":
+            part = IndustrialCADBuilder.build_teardrop_primitive(
+                diameter=params.get("diameter", 20.0),
+                length_z=params.get("length_z", 40.0)
+            )
         elif b_type == "tapered_loft_block":
             part = IndustrialCADBuilder.build_tapered_loft(
                 bottom_x=params.get("bottom_x", 60.0),

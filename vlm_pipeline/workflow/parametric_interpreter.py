@@ -56,6 +56,28 @@ class DeterministicParametricInterpreter:
             return "organic_bird"
         if any(w in text for w in ["vase", "vessel", "urn", "goblet", "revolved vase"]):
             return "revolved_vessel"
+        if any(w in text for w in ["sphere", "ball", "orb", "hemisphere", "dome"]):
+            return "sphere_primitive"
+        if any(w in text for w in ["torus", "donut", "toroid", "circular ring"]):
+            return "torus_primitive"
+        if any(w in text for w in ["capsule", "spherocylinder", "pill shape"]):
+            return "capsule_primitive"
+        if any(w in text for w in ["truncated pyramid", "obelisk", "pyramid frustum"]):
+            return "frustum_pyramid_primitive"
+        if any(w in text for w in ["pyramid", "tetrahedron"]):
+            return "pyramid_primitive"
+        if any(w in text for w in ["ellipsoid", "egg shape", "ovoid"]):
+            return "ellipsoid_primitive"
+        if any(w in text for w in ["trapezoid", "trapezoidal prism"]):
+            return "trapezoidal_prism"
+        if any(w in text for w in ["slot prism", "oval prism", "stadium", "racetrack"]):
+            return "slot_oval_prism"
+        if any(w in text for w in ["elbow pipe", "curved pipe", "90 degree elbow", "elbow conduit"]):
+            return "torus_elbow_pipe"
+        if any(w in text for w in ["paraboloid", "parabolic dish", "satellite dish", "reflector dish"]):
+            return "paraboloid_dish_primitive"
+        if any(w in text for w in ["teardrop", "self-supporting cylinder"]):
+            return "teardrop_primitive"
         if any(w in text for w in ["wedge", "ramp", "incline"]):
             return "wedge_ramp_primitive"
         if any(w in text for w in ["tube", "pipe", "sleeve", "bushing", "hollow cylinder"]):
@@ -515,6 +537,325 @@ class DeterministicParametricInterpreter:
                 ]
             )
             reply = f"Synthesized **{plan.part_name}**: Tapered loft block transitioning from {bot_x}×{bot_y}mm base to {top_x}×{top_y}mm top face across {height}mm height."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 10. SPHERE / HEMISPHERE PRIMITIVE
+        # -------------------------------------------------------------
+        elif part_type == "sphere_primitive":
+            radius = dims.get("radius", dims.get("dim1", dims.get("diameter", 40.0) / 2.0))
+            is_hemi = any(w in text for w in ["hemisphere", "half", "dome", "flat bottom"])
+
+            plan = AssemblyPlan(
+                part_name=f"{'hemisphere' if is_hemi else 'sphere'}_{int(radius*2)}dia_mm",
+                description=f"Mathematical {'hemisphere with flat base' if is_hemi else 'sphere'} (radius {radius}mm)",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="sphere_body",
+                        component_type="sphere_primitive",
+                        operation="BASE",
+                        parameters={"radius": radius, "hemisphere": is_hemi},
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: {'Flat-bottom hemisphere' if is_hemi else 'Exact sphere'} solid with {radius}mm radius ({radius*2}mm diameter)."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 11. TORUS DONUT RING PRIMITIVE
+        # -------------------------------------------------------------
+        elif part_type == "torus_primitive":
+            maj_r = dims.get("major_radius", dims.get("dim1", 30.0))
+            min_r = dims.get("minor_radius", dims.get("dim2", 8.0))
+
+            plan = AssemblyPlan(
+                part_name=f"torus_{int(maj_r*2)}x{int(min_r*2)}mm",
+                description=f"Parametric torus ring ({maj_r}mm major, {min_r}mm minor radius)",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="torus_body",
+                        component_type="torus_primitive",
+                        operation="BASE",
+                        parameters={"major_radius": maj_r, "minor_radius": min_r},
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Revolved torus ring ({maj_r}mm major radius, {min_r}mm tube cross-section radius)."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 12. CAPSULE / SPHEROCYLINDER PRIMITIVE
+        # -------------------------------------------------------------
+        elif part_type == "capsule_primitive":
+            r = dims.get("radius", dims.get("dim1", 12.0))
+            len_z = dims.get("height", dims.get("dim2", 30.0))
+
+            plan = AssemblyPlan(
+                part_name=f"capsule_{int(r*2)}dia_{int(len_z)}mm",
+                description=f"Spherocylinder capsule (radius {r}mm, barrel length {len_z}mm)",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="capsule_body",
+                        component_type="capsule_primitive",
+                        operation="BASE",
+                        parameters={"radius": r, "length_z": len_z},
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Spherocylinder capsule with {r*2}mm diameter and {len_z}mm cylindrical body."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 13. PYRAMID / TETRAHEDRON PRIMITIVE
+        # -------------------------------------------------------------
+        elif part_type == "pyramid_primitive":
+            base_r = dims.get("base_radius", dims.get("dim1", 25.0))
+            height_z = dims.get("height", dims.get("dim2", 35.0))
+            sides = 3 if "tetrahedron" in text else int(dims.get("sides", 4))
+
+            plan = AssemblyPlan(
+                part_name=f"pyramid_{sides}sides_{int(height_z)}mm",
+                description=f"Regular {sides}-sided pyramid (base radius {base_r}mm, height {height_z}mm)",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="pyramid_body",
+                        component_type="pyramid_primitive",
+                        operation="BASE",
+                        parameters={"base_radius": base_r, "height_z": height_z, "sides": sides},
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: {sides}-sided regular pyramid ({base_r*2}mm base footprint, {height_z}mm height)."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 14. TRUNCATED PYRAMID / OBELISK PRIMITIVE
+        # -------------------------------------------------------------
+        elif part_type == "frustum_pyramid_primitive":
+            bot_size = dims.get("bottom_size", dims.get("dim1", 40.0))
+            top_size = dims.get("top_size", dims.get("dim2", 20.0))
+            height_z = dims.get("height", dims.get("dim3", 30.0))
+
+            plan = AssemblyPlan(
+                part_name=f"frustum_pyramid_{int(bot_size)}to{int(top_size)}mm",
+                description=f"Truncated pyramid obelisk ({bot_size} to {top_size}mm, height {height_z}mm)",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="frustum_body",
+                        component_type="frustum_pyramid_primitive",
+                        operation="BASE",
+                        parameters={"bottom_size": bot_size, "top_size": top_size, "height_z": height_z, "sides": 4},
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Truncated pyramid transitioning from {bot_size}mm base to {top_size}mm top."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 15. ELLIPSOID PRIMITIVE
+        # -------------------------------------------------------------
+        elif part_type == "ellipsoid_primitive":
+            rx = dims.get("radius_x", dims.get("dim1", 25.0))
+            rz = dims.get("radius_z", dims.get("dim2", 35.0))
+
+            plan = AssemblyPlan(
+                part_name=f"ellipsoid_{int(rx*2)}x{int(rz*2)}mm",
+                description=f"Revolved mathematical ellipsoid (X/Y: {rx}mm, Z: {rz}mm)",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="ellipsoid_body",
+                        component_type="ellipsoid_primitive",
+                        operation="BASE",
+                        parameters={"radius_x": rx, "radius_z": rz},
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Mathematical ellipsoid solid ({rx*2}mm equatorial diameter, {rz*2}mm polar height)."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 16. TRAPEZOIDAL PRISM
+        # -------------------------------------------------------------
+        elif part_type == "trapezoidal_prism":
+            bot_w = dims.get("bottom_width", dims.get("dim1", 50.0))
+            top_w = dims.get("top_width", dims.get("dim2", 25.0))
+            h_z = dims.get("height", dims.get("dim3", 30.0))
+
+            plan = AssemblyPlan(
+                part_name=f"trapezoid_{int(bot_w)}x{int(top_w)}mm",
+                description=f"Symmetrical trapezoidal prism ({bot_w}mm base to {top_w}mm top)",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="trapezoid_body",
+                        component_type="trapezoidal_prism",
+                        operation="BASE",
+                        parameters={"bottom_width": bot_w, "top_width": top_w, "height_z": h_z, "depth_y": 35.0},
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Trapezoidal prism ({bot_w}mm bottom width × {top_w}mm top width × {h_z}mm height)."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 17. SLOT OVAL PRISM
+        # -------------------------------------------------------------
+        elif part_type == "slot_oval_prism":
+            len_x = dims.get("dim1", dims.get("length", 60.0))
+            wid_y = dims.get("dim2", dims.get("width", 25.0))
+            h_z = dims.get("dim3", dims.get("height", 15.0))
+
+            plan = AssemblyPlan(
+                part_name=f"slot_prism_{int(len_x)}x{int(wid_y)}mm",
+                description=f"Stadium racetrack oval slot prism ({len_x}x{wid_y}mm, height {h_z}mm)",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="slot_body",
+                        component_type="slot_oval_prism",
+                        operation="BASE",
+                        parameters={"length_x": len_x, "width_y": wid_y, "height_z": h_z},
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Stadium racetrack oval prism ({len_x}mm length × {wid_y}mm width × {h_z}mm height)."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 18. TORUS ELBOW PIPE
+        # -------------------------------------------------------------
+        elif part_type == "torus_elbow_pipe":
+            bend_r = dims.get("dim1", 30.0)
+            pipe_od = dims.get("dim2", 18.0)
+            pipe_id = max(2.0, pipe_od - 4.0)
+
+            plan = AssemblyPlan(
+                part_name=f"elbow_pipe_{int(pipe_od)}od_r{int(bend_r)}mm",
+                description=f"90° circular curved elbow conduit pipe (OD {pipe_od}mm, bend radius {bend_r}mm)",
+                target_material="PETG",
+                components=[
+                    ComponentInstance(
+                        instance_id="elbow_body",
+                        component_type="torus_elbow_pipe",
+                        operation="BASE",
+                        parameters={"bend_radius": bend_r, "outer_dia": pipe_od, "inner_dia": pipe_id, "angle_deg": 90.0},
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: 90° circular curved elbow pipe ({pipe_od}mm OD, {pipe_id}mm bore, {bend_r}mm centerline bend radius)."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 19. PARABOLOID DISH
+        # -------------------------------------------------------------
+        elif part_type == "paraboloid_dish_primitive":
+            rim_r = dims.get("radius", dims.get("dim1", 35.0))
+            h_z = dims.get("height", dims.get("dim2", 20.0))
+
+            plan = AssemblyPlan(
+                part_name=f"paraboloid_dish_{int(rim_r*2)}dia_mm",
+                description=f"Revolved parabolic reflector dish ({rim_r*2}mm dia, {h_z}mm height)",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="dish_body",
+                        component_type="paraboloid_dish_primitive",
+                        operation="BASE",
+                        parameters={"rim_radius": rim_r, "height_z": h_z, "wall_thickness": 2.4},
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Parabolic reflector dish ({rim_r*2}mm diameter aperture, {h_z}mm depth)."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 20. SELF-SUPPORTING TEARDROP CYLINDER
+        # -------------------------------------------------------------
+        elif part_type == "teardrop_primitive":
+            dia = dims.get("diameter", dims.get("dim1", 20.0))
+            len_z = dims.get("height", dims.get("dim2", 40.0))
+
+            plan = AssemblyPlan(
+                part_name=f"teardrop_{int(dia)}dia_{int(len_z)}mm",
+                description=f"Self-supporting 45° apex teardrop cylinder ({dia}mm dia, {len_z}mm length)",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="teardrop_body",
+                        component_type="teardrop_primitive",
+                        operation="BASE",
+                        parameters={"diameter": dia, "length_z": len_z},
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Self-supporting horizontal teardrop cylinder ({dia}mm dia × {len_z}mm length) printable without supports."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 21. CONE / FRUSTUM PRIMITIVE
+        # -------------------------------------------------------------
+        elif part_type == "cone_frustum_primitive":
+            b_dia = dims.get("dim1", 40.0)
+            t_dia = dims.get("dim2", 20.0)
+            h_z = dims.get("dim3", 30.0)
+
+            plan = AssemblyPlan(
+                part_name=f"cone_frustum_{int(b_dia)}to{int(t_dia)}mm",
+                description=f"Conical frustum ({b_dia} to {t_dia}mm dia, height {h_z}mm)",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="cone_body",
+                        component_type="cone_frustum_primitive",
+                        operation="BASE",
+                        parameters={"bottom_dia": b_dia, "top_dia": t_dia, "height_z": h_z},
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Conical frustum solid ({b_dia}mm base diameter to {t_dia}mm top diameter across {h_z}mm height)."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 22. REGULAR POLYGON PRISM
+        # -------------------------------------------------------------
+        elif part_type == "polygon_prism":
+            rad = dims.get("dim1", 25.0)
+            sides = int(dims.get("sides", 6))
+            h_z = dims.get("dim2", 20.0)
+
+            plan = AssemblyPlan(
+                part_name=f"polygon_prism_{sides}sides_{int(rad*2)}mm",
+                description=f"Regular {sides}-sided polygonal prism (radius {rad}mm, height {h_z}mm)",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="polygon_body",
+                        component_type="polygon_prism",
+                        operation="BASE",
+                        parameters={"radius": rad, "sides": sides, "height_z": h_z},
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Regular {sides}-sided prism pillar ({rad*2}mm diameter footprint, {h_z}mm height)."
             return plan, reply
 
         # -------------------------------------------------------------

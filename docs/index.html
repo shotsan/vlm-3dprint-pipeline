@@ -698,7 +698,7 @@
             <div class="nav-group">
                 <div class="nav-title">Tooling & Manufacturing</div>
                 <ul class="nav-list">
-                    <li class="nav-item"><a href="#catalog">Component Catalog <span class="nav-badge">119+</span></a></li>
+                    <li class="nav-item"><a href="#catalog">Component Catalog <span class="nav-badge">130+</span></a></li>
                     <li class="nav-item"><a href="#slicer">OrcaSlicer CLI <span class="nav-badge">G-code</span></a></li>
                     <li class="nav-item"><a href="#bambu">Bambu P1S LAN <span class="nav-badge">FTPS/MQTT</span></a></li>
                 </ul>
@@ -863,9 +863,9 @@ vlm-print setup-slicer</code></pre>
 
             <!-- SECTION: Component Catalog -->
             <section id="catalog">
-                <h2 class="section-title">Exhaustive Component Catalog (119+ Verified Standards)</h2>
+                <h2 class="section-title">Exhaustive Component Catalog (130+ Verified Standards)</h2>
                 <p>
-                    The catalog encompasses 119+ verified open-source mechanical standards across 10 engineering disciplines, integrating standards from ISO, DIN, ASME, OpenSCAD/BOSL2, OpenBuilds, and RepRap:
+                    The catalog encompasses 130+ verified open-source mechanical standards across 10 engineering disciplines, integrating exact CSG primitives, OpenCASCADE B-Rep solids, and standards from ISO, DIN, ASME, OpenSCAD/BOSL2, OpenBuilds, and RepRap:
                 </p>
 
                 <div class="table-wrapper">
@@ -879,9 +879,9 @@ vlm-print setup-slicer</code></pre>
                         </thead>
                         <tbody>
                             <tr>
-                                <td><strong>Basic Blocks</strong></td>
-                                <td>Cuboids (<code>box_primitive</code>), Cylinders & Rods (<code>cylinder_primitive</code>), Hollow Tubes & Bushings (<code>tube_primitive</code>), Incline Ramps (<code>wedge_ramp_primitive</code>), Conical Frustums (<code>cone_frustum_primitive</code>), Polygonal Prisms (<code>polygon_prism</code>)</td>
-                                <td><code>length_x</code>, <code>width_y</code>, <code>height_z</code>, <code>diameter</code>, <code>corner_radius</code>, <code>chamfer_size</code></td>
+                                <td><strong>Geometric Primitives</strong></td>
+                                <td>Cuboids (<code>box_primitive</code>), Cylinders (<code>cylinder_primitive</code>), Hollow Sleeves (<code>tube_primitive</code>), Incline Ramps (<code>wedge_ramp_primitive</code>), Conical Frustums (<code>cone_frustum_primitive</code>), Polygonal Prisms (<code>polygon_prism</code>), Spheres & Flat-Bottom Hemispheres (<code>sphere_primitive</code>), Torus Donut Rings (<code>torus_primitive</code>), Spherocylinder Capsules (<code>capsule_primitive</code>), Regular N-Sided Pyramids (<code>pyramid_primitive</code>), Truncated Obelisks (<code>frustum_pyramid_primitive</code>), Revolved Ellipsoids (<code>ellipsoid_primitive</code>), Symmetrical Trapezoids (<code>trapezoidal_prism</code>), Stadium Oval Slots (<code>slot_oval_prism</code>), 90° Revolved Elbow Pipes (<code>torus_elbow_pipe</code>), Parabolic Reflector Dishes (<code>paraboloid_dish_primitive</code>), Self-Supporting Horizontal Teardrop Cylinders (<code>teardrop_primitive</code>)</td>
+                                <td><code>length_x</code>, <code>width_y</code>, <code>height_z</code>, <code>diameter</code>, <code>radius</code>, <code>major_radius</code>, <code>minor_radius</code>, <code>sides</code>, <code>hemisphere</code>, <code>corner_radius</code>, <code>chamfer_size</code></td>
                             </tr>
                             <tr>
                                 <td><strong>Curves & Edges</strong></td>
@@ -1144,7 +1144,7 @@ vlm-print status</code></pre>
                             </tr>
                             <tr>
                                 <td><code>vlm-print catalog</code></td>
-                                <td>Prints all 119+ building blocks, scalar parameter boundaries, and standard engineering definitions.</td>
+                                <td>Prints all 130+ building blocks, geometric primitives, scalar parameter boundaries, and standard engineering definitions.</td>
                             </tr>
                             <tr>
                                 <td><code>vlm-print serve</code></td>

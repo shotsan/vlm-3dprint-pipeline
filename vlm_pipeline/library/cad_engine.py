@@ -514,6 +514,172 @@ class IndustrialCADBuilder:
             b3d.extrude(amount=height_z)
         return p.part
 
+    @staticmethod
+    def build_sphere_primitive(
+        radius: float = 20.0,
+        hemisphere: bool = False
+    ) -> b3d.Part:
+        """Constructs a mathematical sphere or flat-bottom hemisphere for FDM bed adhesion."""
+        with b3d.BuildPart() as p:
+            b3d.Sphere(radius=radius)
+            if hemisphere:
+                b3d.Box(radius * 4, radius * 4, radius * 2, mode=b3d.Mode.SUBTRACT, align=(b3d.Align.CENTER, b3d.Align.CENTER, b3d.Align.MAX))
+        return p.part
+
+    @staticmethod
+    def build_torus_primitive(
+        major_radius: float = 30.0,
+        minor_radius: float = 8.0
+    ) -> b3d.Part:
+        """Constructs a torus donut ring with exact major and minor radii."""
+        with b3d.BuildPart() as p:
+            b3d.Torus(major_radius=major_radius, minor_radius=minor_radius)
+        return p.part
+
+    @staticmethod
+    def build_capsule_primitive(
+        radius: float = 12.0,
+        length_z: float = 30.0
+    ) -> b3d.Part:
+        """Constructs a spherocylinder capsule with hemispherical rounded ends."""
+        with b3d.BuildPart() as p:
+            b3d.Cylinder(radius=radius, height=length_z)
+            with b3d.Locations((0, 0, length_z / 2.0)):
+                b3d.Sphere(radius=radius)
+            with b3d.Locations((0, 0, -length_z / 2.0)):
+                b3d.Sphere(radius=radius)
+        return p.part
+
+    @staticmethod
+    def build_pyramid_primitive(
+        base_radius: float = 25.0,
+        height_z: float = 35.0,
+        sides: int = 4
+    ) -> b3d.Part:
+        """Constructs a regular n-sided pyramid (tetrahedral, square, or polygonal)."""
+        with b3d.BuildPart() as p:
+            with b3d.BuildSketch(b3d.Plane.XY):
+                b3d.RegularPolygon(radius=base_radius, side_count=max(3, sides))
+            with b3d.BuildSketch(b3d.Plane.XY.offset(height_z)):
+                b3d.RegularPolygon(radius=0.2, side_count=max(3, sides))
+            b3d.loft()
+        return p.part
+
+    @staticmethod
+    def build_frustum_pyramid_primitive(
+        bottom_size: float = 40.0,
+        top_size: float = 20.0,
+        height_z: float = 30.0,
+        sides: int = 4
+    ) -> b3d.Part:
+        """Constructs a truncated pyramid or obelisk with planar top face."""
+        with b3d.BuildPart() as p:
+            with b3d.BuildSketch(b3d.Plane.XY):
+                b3d.RegularPolygon(radius=bottom_size / 2.0, side_count=max(3, sides))
+            with b3d.BuildSketch(b3d.Plane.XY.offset(height_z)):
+                b3d.RegularPolygon(radius=top_size / 2.0, side_count=max(3, sides))
+            b3d.loft()
+        return p.part
+
+    @staticmethod
+    def build_ellipsoid_primitive(
+        radius_x: float = 25.0,
+        radius_z: float = 35.0
+    ) -> b3d.Part:
+        """Constructs a revolved ellipsoid solid."""
+        with b3d.BuildPart() as p:
+            with b3d.BuildSketch(b3d.Plane.XZ):
+                b3d.Ellipse(x_radius=radius_x, y_radius=radius_z)
+                b3d.Rectangle(radius_x * 4, radius_z * 4, align=(b3d.Align.MAX, b3d.Align.CENTER), mode=b3d.Mode.SUBTRACT)
+            b3d.revolve(axis=b3d.Axis.Z)
+        return p.part
+
+    @staticmethod
+    def build_trapezoidal_prism(
+        bottom_width: float = 50.0,
+        top_width: float = 25.0,
+        height_z: float = 30.0,
+        depth_y: float = 35.0
+    ) -> b3d.Part:
+        """Constructs a symmetrical trapezoidal prism block."""
+        with b3d.BuildPart() as p:
+            half_bot = bottom_width / 2.0
+            half_top = top_width / 2.0
+            with b3d.BuildSketch(b3d.Plane.XZ):
+                b3d.Polygon([(-half_bot, 0), (half_bot, 0), (half_top, height_z), (-half_top, height_z)])
+            b3d.extrude(amount=depth_y, both=True)
+        return p.part
+
+    @staticmethod
+    def build_slot_oval_prism(
+        length_x: float = 60.0,
+        width_y: float = 25.0,
+        height_z: float = 15.0
+    ) -> b3d.Part:
+        """Constructs a stadium racetrack oval slotted prism."""
+        with b3d.BuildPart() as p:
+            with b3d.BuildSketch():
+                b3d.SlotOverall(width=length_x, height=width_y)
+            b3d.extrude(amount=height_z)
+        return p.part
+
+    @staticmethod
+    def build_torus_elbow_pipe(
+        bend_radius: float = 30.0,
+        outer_dia: float = 18.0,
+        inner_dia: float = 14.0,
+        angle_deg: float = 90.0
+    ) -> b3d.Part:
+        """Constructs a circular curved elbow pipe conduit."""
+        with b3d.BuildPart() as p:
+            with b3d.BuildSketch(b3d.Plane.XZ.offset(bend_radius)):
+                b3d.Circle(radius=outer_dia / 2.0)
+                b3d.Circle(radius=inner_dia / 2.0, mode=b3d.Mode.SUBTRACT)
+            b3d.revolve(axis=b3d.Axis.Z, revolution_arc=angle_deg)
+        return p.part
+
+    @staticmethod
+    def build_paraboloid_dish_primitive(
+        rim_radius: float = 35.0,
+        height_z: float = 20.0,
+        wall_thickness: float = 2.4
+    ) -> b3d.Part:
+        """Constructs a revolved parabolic reflector dish."""
+        with b3d.BuildPart() as p:
+            pts_outer = []
+            pts_inner = []
+            steps = 15
+            for i in range(steps + 1):
+                r = (i / steps) * rim_radius
+                z = (r / rim_radius) ** 2 * height_z
+                pts_outer.append((r, z))
+                if i > 0 or wall_thickness > 0:
+                    pts_inner.append((max(0.0, r - wall_thickness * 0.7), z + wall_thickness))
+            
+            with b3d.BuildSketch(b3d.Plane.XZ):
+                with b3d.BuildLine():
+                    b3d.Spline(pts_outer)
+                    b3d.Line(pts_outer[-1], pts_inner[-1])
+                    b3d.Spline(list(reversed(pts_inner)))
+                    b3d.Line(pts_inner[0], pts_outer[0])
+                b3d.make_face()
+            b3d.revolve(axis=b3d.Axis.Z)
+        return p.part
+
+    @staticmethod
+    def build_teardrop_primitive(
+        diameter: float = 20.0,
+        length_z: float = 40.0
+    ) -> b3d.Part:
+        """Constructs a self-supporting 45-degree apex teardrop cylinder for FDM printing."""
+        r = diameter / 2.0
+        with b3d.BuildPart() as p:
+            b3d.Cylinder(radius=r, height=length_z)
+            with b3d.BuildSketch(b3d.Plane.XY):
+                b3d.Polygon([(0, -r), (0, r), (r * 1.414, 0)])
+            b3d.extrude(amount=length_z, both=True)
+        return p.part
+
     # -------------------------------------------------------------------------
     # 7. CURVES, EDGES & BEVELS
     # -------------------------------------------------------------------------

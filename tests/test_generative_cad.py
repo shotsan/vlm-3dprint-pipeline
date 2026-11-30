@@ -4,18 +4,21 @@ import pathlib
 import pytest
 import build123d as b3d
 from vlm_pipeline.workflow.schema import GenerativeCADPlan, SketchProfile, GenerativeFeature
-from vlm_pipeline.library.cad_engine import GenerativeCADBuilder
+from vlm_pipeline.library.cad_engine import GenerativeCADBuilder, IndustrialCADBuilder
 from vlm_pipeline.workflow.parametric_interpreter import DeterministicParametricInterpreter
 from vlm_pipeline.workflow.compiler import AssemblyCompiler
 from vlm_pipeline.library.catalog import COMPONENT_CATALOG
+from vlm_pipeline.config import config
 
 def test_catalog_exceeds_105_standards():
     """Verify that the verified engineering standards catalog exceeds 105+ parts."""
     total_parts = len(COMPONENT_CATALOG)
     assert total_parts >= 105, f"Expected >= 105 components, but found {total_parts}"
+    assert total_parts >= 130, f"Expected >= 130 components with extended primitives, found {total_parts}"
 
     # Verify categories exist
     categories = {defn.category for defn in COMPONENT_CATALOG.values()}
+    assert "primitives" in categories
     assert "fasteners" in categories
     assert "bearings" in categories
     assert "motors" in categories
@@ -25,6 +28,28 @@ def test_catalog_exceeds_105_standards():
     assert "fluidics" in categories
     assert "electronics" in categories
     assert "dfm" in categories
+
+def test_geometric_primitives_synthesis_and_compilation(tmp_path):
+    """Test synthesis and compilation for newly expanded geometric primitives."""
+    interpreter = DeterministicParametricInterpreter()
+    compiler = AssemblyCompiler()
+
+    primitives_to_test = [
+        ("design a sphere with 20mm radius", "sphere_primitive"),
+        ("create a torus with 30mm major radius and 6mm minor radius", "torus_primitive"),
+        ("make a capsule with 12mm radius and 30mm length", "capsule_primitive"),
+        ("generate a 4-sided pyramid with 25mm base radius and 35mm height", "pyramid_primitive"),
+        ("create a teardrop self-supporting cylinder 20mm diameter", "teardrop_primitive"),
+        ("build a symmetrical trapezoid block 50mm bottom and 25mm top", "trapezoidal_prism"),
+    ]
+
+    for prompt, expected_type in primitives_to_test:
+        plan, response = interpreter.process_prompt(prompt)
+        assert plan.components[0].component_type == expected_type
+        artifacts = compiler.compile_to_cad(plan, pathlib.Path(tmp_path))
+        assert artifacts["step"].exists()
+        assert artifacts["stl"].exists()
+        assert artifacts["stl"].stat().st_size > 500
 
 def test_parametric_interpreter_detects_bird():
     interpreter = DeterministicParametricInterpreter()
@@ -84,3 +109,7 @@ def test_compiler_with_generative_plan(tmp_path):
     assert artifacts["step"].exists()
     assert artifacts["stl"].exists()
     assert artifacts["stl"].stat().st_size > 1000
+
+def test_antigravity_default_provider():
+    """Verify that Antigravity is configured as the default VLM provider."""
+    assert config.vlm_provider == "antigravity"

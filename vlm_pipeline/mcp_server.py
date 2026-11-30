@@ -169,7 +169,8 @@ def start_mcp_server():
         result = controller.print_model(Path(file_3mf_path), auto_start=True)
         return json.dumps(result, indent=2)
 
-    print("Starting Bambu-VLM-Print-Pipeline MCP Server on stdio...")
+    import sys
+    print("Starting Bambu-VLM-Print-Pipeline MCP Server on stdio...", file=sys.stderr)
     mcp.run(transport="stdio")
 
 

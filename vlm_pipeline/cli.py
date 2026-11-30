@@ -41,8 +41,9 @@ def main():
     audit_parser = subparsers.add_parser("audit", help="Audit an existing STL mesh for 3D printability")
     audit_parser.add_argument("stl", type=str, help="Path to STL file")
 
-    # Command: serve (MCP)
+    # Command: serve / mcp
     serve_parser = subparsers.add_parser("serve", help="Run as an MCP (Model Context Protocol) server")
+    mcp_parser = subparsers.add_parser("mcp", help="Run as an MCP (Model Context Protocol) server for Claude Code and Antigravity")
 
     # Command: studio / ui
     studio_parser = subparsers.add_parser("studio", help="Launch Interactive Multimodal Web Studio with Chat & Image Input")
@@ -117,7 +118,7 @@ def main():
         audit = FallbackMeshEngine.audit_stl(stl_path)
         print(audit.model_dump_json(indent=2))
 
-    elif args.command == "serve":
+    elif args.command in ["serve", "mcp"]:
         from vlm_pipeline.mcp_server import start_mcp_server
         start_mcp_server()
 

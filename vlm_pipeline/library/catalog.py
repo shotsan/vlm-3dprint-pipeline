@@ -510,6 +510,125 @@ COMPONENT_CATALOG: Dict[str, ComponentDefinition] = {
             ParameterBound(name="height_z", type="float", default=20.0, min_val=1.0, max_val=250.0, description="Extrusion height along Z axis"),
         ]
     ),
+    "sphere_primitive": ComponentDefinition(
+        component_type="sphere_primitive",
+        category="primitives",
+        standard="Exact Mathematical Sphere / Hemisphere",
+        description="Exact B-Rep spherical solid with optional planar cut for flat-bottom FDM print bed adhesion.",
+        parameters=[
+            ParameterBound(name="radius", type="float", default=20.0, min_val=2.0, max_val=125.0, description="Spherical radius"),
+            ParameterBound(name="hemisphere", type="bool", default=False, description="Whether to bisect with flat base for bed adhesion"),
+        ]
+    ),
+    "torus_primitive": ComponentDefinition(
+        component_type="torus_primitive",
+        category="primitives",
+        standard="Parametric Torus / Donut Ring",
+        description="Circular cross-section torus ring with parametric major and minor radii.",
+        parameters=[
+            ParameterBound(name="major_radius", type="float", default=30.0, min_val=5.0, max_val=120.0, description="Major orbit radius"),
+            ParameterBound(name="minor_radius", type="float", default=8.0, min_val=1.0, max_val=40.0, description="Minor cross-section radius"),
+        ]
+    ),
+    "capsule_primitive": ComponentDefinition(
+        component_type="capsule_primitive",
+        category="primitives",
+        standard="Spherocylinder Stadium Capsule",
+        description="Elongated cylindrical body capped with tangent hemispherical ends.",
+        parameters=[
+            ParameterBound(name="radius", type="float", default=12.0, min_val=2.0, max_val=60.0, description="Radius of cylinder and end spheres"),
+            ParameterBound(name="length_z", type="float", default=30.0, min_val=2.0, max_val=200.0, description="Cylindrical barrel length"),
+        ]
+    ),
+    "pyramid_primitive": ComponentDefinition(
+        component_type="pyramid_primitive",
+        category="primitives",
+        standard="Regular N-Sided Lofted Pyramid",
+        description="Tetrahedral, square, or polygonal regular pyramid with apex point.",
+        parameters=[
+            ParameterBound(name="base_radius", type="float", default=25.0, min_val=3.0, max_val=125.0, description="Circumscribed radius of base"),
+            ParameterBound(name="height_z", type="float", default=35.0, min_val=3.0, max_val=250.0, description="Pyramid apex height"),
+            ParameterBound(name="sides", type="int", default=4, min_val=3, max_val=12, description="Number of base sides: 3=tetrahedron, 4=square"),
+        ]
+    ),
+    "frustum_pyramid_primitive": ComponentDefinition(
+        component_type="frustum_pyramid_primitive",
+        category="primitives",
+        standard="Truncated Regular Pyramid / Obelisk",
+        description="Four-sided or n-sided truncated pyramid solid with planar top mounting face.",
+        parameters=[
+            ParameterBound(name="bottom_size", type="float", default=40.0, min_val=5.0, max_val=250.0, description="Bottom base diameter"),
+            ParameterBound(name="top_size", type="float", default=20.0, min_val=1.0, max_val=240.0, description="Top plateau diameter"),
+            ParameterBound(name="height_z", type="float", default=30.0, min_val=2.0, max_val=250.0, description="Height"),
+            ParameterBound(name="sides", type="int", default=4, min_val=3, max_val=12, description="Polygon side count"),
+        ]
+    ),
+    "ellipsoid_primitive": ComponentDefinition(
+        component_type="ellipsoid_primitive",
+        category="primitives",
+        standard="Revolved Mathematical Ellipsoid",
+        description="Revolved 3D ellipsoid solid with independent semi-major and semi-minor axes.",
+        parameters=[
+            ParameterBound(name="radius_x", type="float", default=25.0, min_val=2.0, max_val=125.0, description="Equatorial radius along X/Y"),
+            ParameterBound(name="radius_z", type="float", default=35.0, min_val=2.0, max_val=125.0, description="Polar radius along Z"),
+        ]
+    ),
+    "trapezoidal_prism": ComponentDefinition(
+        component_type="trapezoidal_prism",
+        category="primitives",
+        standard="Symmetrical Trapezoidal Solid Block",
+        description="Extruded trapezoidal prism with draft angle side faces for molds and dovetails.",
+        parameters=[
+            ParameterBound(name="bottom_width", type="float", default=50.0, min_val=5.0, max_val=250.0, description="Base bottom width"),
+            ParameterBound(name="top_width", type="float", default=25.0, min_val=2.0, max_val=250.0, description="Top plateau width"),
+            ParameterBound(name="height_z", type="float", default=30.0, min_val=2.0, max_val=250.0, description="Height along Z"),
+            ParameterBound(name="depth_y", type="float", default=35.0, min_val=2.0, max_val=250.0, description="Extrusion depth along Y"),
+        ]
+    ),
+    "slot_oval_prism": ComponentDefinition(
+        component_type="slot_oval_prism",
+        category="primitives",
+        standard="Stadium Racetrack Oval Slotted Prism",
+        description="Extruded stadium oval solid with semicircular rounded end caps.",
+        parameters=[
+            ParameterBound(name="length_x", type="float", default=60.0, min_val=10.0, max_val=250.0, description="Total overall length"),
+            ParameterBound(name="width_y", type="float", default=25.0, min_val=4.0, max_val=150.0, description="Width / diameter of round caps"),
+            ParameterBound(name="height_z", type="float", default=15.0, min_val=1.0, max_val=250.0, description="Extrusion thickness"),
+        ]
+    ),
+    "torus_elbow_pipe": ComponentDefinition(
+        component_type="torus_elbow_pipe",
+        category="primitives",
+        standard="Circular Revolved Elbow Conduit Pipe",
+        description="Revolved 90-degree or custom angle circular curved hollow elbow pipe.",
+        parameters=[
+            ParameterBound(name="bend_radius", type="float", default=30.0, min_val=8.0, max_val=150.0, description="Centerline bend radius"),
+            ParameterBound(name="outer_dia", type="float", default=18.0, min_val=4.0, max_val=80.0, description="Outer pipe diameter"),
+            ParameterBound(name="inner_dia", type="float", default=14.0, min_val=2.0, max_val=75.0, description="Inner bore diameter"),
+            ParameterBound(name="angle_deg", type="float", default=90.0, min_val=15.0, max_val=180.0, description="Sweep bend angle"),
+        ]
+    ),
+    "paraboloid_dish_primitive": ComponentDefinition(
+        component_type="paraboloid_dish_primitive",
+        category="primitives",
+        standard="Revolved Parabolic Dish Reflector",
+        description="Continuous parabolic curve revolved shell for acoustic cones, satellite dishes, or reflectors.",
+        parameters=[
+            ParameterBound(name="rim_radius", type="float", default=35.0, min_val=5.0, max_val=125.0, description="Outer rim aperture radius"),
+            ParameterBound(name="height_z", type="float", default=20.0, min_val=3.0, max_val=150.0, description="Depth of dish"),
+            ParameterBound(name="wall_thickness", type="float", default=2.4, min_val=1.2, max_val=8.0, description="Shell wall thickness"),
+        ]
+    ),
+    "teardrop_primitive": ComponentDefinition(
+        component_type="teardrop_primitive",
+        category="primitives",
+        standard="Self-Supporting 45° Teardrop Cylinder",
+        description="Solid horizontal cylinder with 45-degree peaked apex ensuring 100% support-free horizontal FDM printing.",
+        parameters=[
+            ParameterBound(name="diameter", type="float", default=20.0, min_val=3.0, max_val=120.0, description="Nominal diameter of cylinder"),
+            ParameterBound(name="length_z", type="float", default=40.0, min_val=5.0, max_val=250.0, description="Extrusion length"),
+        ]
+    ),
 
     # =========================================================================
     # 10. CURVES, EDGES & BEVELS
