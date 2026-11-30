@@ -1134,7 +1134,7 @@
                     // Update 3D viewport
                     loadSTL('/api/model.stl');
                 } else {
-                    appendBubble("assistant", `⚠️ Error: ${data.detail || "Iteration failed."}`);
+                    appendBubble("assistant", `⚠️ Error: ${data.detail || data.reply || "Iteration failed."}`);
                 }
             } catch (err) {
                 appendBubble("assistant", `⚠️ Network error: ${err.message}`);
@@ -1179,6 +1179,16 @@
             renderer.render(scene, camera);
         }
         animate();
+
+        // Check and auto-load active model if server already has one compiled
+        fetch('/api/model.stl')
+            .then(res => {
+                if (res.ok) {
+                    loadSTL('/api/model.stl');
+                    document.getElementById('hudTitle').innerText = 'standing_dog_figurine';
+                }
+            })
+            .catch(() => {});
     </script>
 </body>
 </html>

@@ -222,15 +222,23 @@ class VLMClient:
         if not shutil.which("agy") and not Path(agy_bin).exists():
             raise FileNotFoundError("Antigravity CLI ('agy') not found in PATH.")
 
-        full_prompt = prompt
+        strict_guard = (
+            "IMPORTANT: DO NOT USE ANY TOOLS, BASH COMMANDS, OR FILE OPERATIONS. "
+            "DO NOT ACCESS OR EXPLORE THE WORKSPACE FILESYSTEM. "
+            "DIRECTLY RETURN ONLY THE REQUIRED JSON OBJECT MATCHING THE SCHEMA."
+        )
+
+        parts = [strict_guard]
         if system_prompt:
-            full_prompt = f"{system_prompt}\n\n{prompt}"
+            parts.append(system_prompt)
+        parts.append(prompt)
+        full_prompt = "\n\n".join(parts)
 
-        # Run via agy -p (non-interactive single prompt with permissions bypassed for automated CAD generation)
-        cmd = [agy_bin, "--dangerously-skip-permissions", "-p", full_prompt]
+        # Run via agy -p with slash commands disabled for fast pure-LLM batch evaluation
+        cmd = [agy_bin, "--disable-slash-commands", "-p", full_prompt]
 
-        # Allow sufficient time for the AI model to reason, plan complex CAD, and output full AST
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        # Fast execution without getting trapped in tool loops
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
         if proc.returncode != 0:
             raise RuntimeError(f"Antigravity CLI execution failed (exit {proc.returncode}): {proc.stderr}")
         return proc.stdout.strip()

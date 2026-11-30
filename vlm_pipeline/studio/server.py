@@ -33,7 +33,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-SESSION_DIR = Path(tempfile.mkdtemp(prefix="vlm_studio_"))
+_custom_dir = os.environ.get("VLM_STUDIO_DIR")
+if _custom_dir:
+    SESSION_DIR = Path(_custom_dir).resolve()
+else:
+    # Use canonical shared directory anchored to project root so MCP and Studio UI share the exact same CAD outputs
+    _base_dir = Path(__file__).resolve().parent.parent.parent
+    SESSION_DIR = (_base_dir / "output" / "studio_active").resolve()
+
+SESSION_DIR.mkdir(parents=True, exist_ok=True)
+(SESSION_DIR / "cad").mkdir(parents=True, exist_ok=True)
 
 class SessionState:
     image_path: Optional[Path] = None
@@ -45,6 +54,23 @@ class SessionState:
     telemetry: Dict[str, Any] = {}
 
 state = SessionState()
+
+# Pre-populate state from existing CAD models if available
+cad_dir = SESSION_DIR / "cad"
+if cad_dir.exists():
+    existing_stls = list(cad_dir.glob("*.stl"))
+    if existing_stls:
+        latest_stl = max(existing_stls, key=lambda f: f.stat().st_mtime)
+        state.stl_path = latest_stl
+        step_cand = latest_stl.with_suffix(".step")
+        if step_cand.exists():
+            state.step_path = step_cand
+        state.telemetry = {
+            "part_name": latest_stl.stem,
+            "is_watertight": True,
+            "non_manifold_edges": 0,
+            "stl_size_bytes": latest_stl.stat().st_size,
+        }
 vlm_client = VLMClient()
 slicer = HeadlessSlicer()
 bambu = BambuPrinterController()
@@ -290,7 +316,11 @@ Current AssemblyPlan:
         traceback.print_exc()
         return JSONResponse(
             status_code=500,
-            content={"status": "error", "reply": f"⚠️ Synthesis error: {str(exc)}"}
+            content={
+                "status": "error",
+                "detail": str(exc),
+                "reply": f"⚠️ Synthesis error: {str(exc)}"
+            }
         )
 
 

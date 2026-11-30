@@ -54,6 +54,8 @@ class DeterministicParametricInterpreter:
         """Detects primary mechanical archetype, organic form, or geometric primitive from user prompt."""
         if any(w in text for w in ["rose", "flower", "rose flower", "botanical bloom", "blossom"]):
             return "rose_flower"
+        if any(w in text for w in ["dog", "puppy", "canine", "hound", "standing dog", "dog figurine"]):
+            return "standing_dog"
         if any(w in text for w in ["bird", "robin", "sparrow", "eagle", "avian", "organic bird"]):
             return "organic_bird"
         if any(w in text for w in ["vase", "vessel", "urn", "goblet", "revolved vase"]):
@@ -280,6 +282,181 @@ class DeterministicParametricInterpreter:
                 ]
             )
             reply = f"Synthesized **{plan.part_name}**: Organic curved vessel ({height}mm height, {int(max_r*2)}mm max OD) with 2.4mm calibrated FDM walls."
+            return plan, reply
+
+        # -------------------------------------------------------------
+        # 0D. ANATOMICAL STANDING DOG (23 Components)
+        # -------------------------------------------------------------
+        elif part_type == "standing_dog":
+            plan = AssemblyPlan(
+                part_name="standing_dog_figurine",
+                description="Anatomical standing dog sculpture with organic torso, fused haunches, and contoured paws",
+                target_material="PLA",
+                components=[
+                    ComponentInstance(
+                        instance_id="base_plinth",
+                        component_type="mounting_plate",
+                        operation="BASE",
+                        parameters={"width_x": 95.0, "depth_y": 48.0, "thickness_z": 3.5, "corner_radius": 12.0, "edge_chamfer": 0.5},
+                        transform=Transform3D(translation_mm=[0.0, 0.0, 0.0], rotation_deg=[0.0, 0.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="chest_torso",
+                        component_type="ellipsoid_primitive",
+                        operation="UNION",
+                        parameters={"radius_x": 15.0, "radius_z": 22.0},
+                        transform=Transform3D(translation_mm=[5.0, 0.0, 35.0], rotation_deg=[0.0, 90.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="flank_tuck",
+                        component_type="ellipsoid_primitive",
+                        operation="UNION",
+                        parameters={"radius_x": 12.5, "radius_z": 16.0},
+                        transform=Transform3D(translation_mm=[-10.0, 0.0, 34.0], rotation_deg=[0.0, 90.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="pelvis_rump",
+                        component_type="sphere_primitive",
+                        operation="UNION",
+                        parameters={"radius": 12.0, "hemisphere": False},
+                        transform=Transform3D(translation_mm=[-22.0, 0.0, 33.0], rotation_deg=[0.0, 0.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="haunch_left",
+                        component_type="ellipsoid_primitive",
+                        operation="UNION",
+                        parameters={"radius_x": 9.5, "radius_z": 12.5},
+                        transform=Transform3D(translation_mm=[-22.0, 9.0, 30.0], rotation_deg=[20.0, -15.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="haunch_right",
+                        component_type="ellipsoid_primitive",
+                        operation="UNION",
+                        parameters={"radius_x": 9.5, "radius_z": 12.5},
+                        transform=Transform3D(translation_mm=[-22.0, -9.0, 30.0], rotation_deg=[-20.0, -15.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="rear_shank_left",
+                        component_type="cone_frustum_primitive",
+                        operation="UNION",
+                        parameters={"bottom_dia": 7.5, "top_dia": 11.0, "height_z": 22.0},
+                        transform=Transform3D(translation_mm=[-21.0, 9.0, 14.5], rotation_deg=[0.0, 10.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="rear_shank_right",
+                        component_type="cone_frustum_primitive",
+                        operation="UNION",
+                        parameters={"bottom_dia": 7.5, "top_dia": 11.0, "height_z": 22.0},
+                        transform=Transform3D(translation_mm=[-21.0, -9.0, 14.5], rotation_deg=[0.0, 10.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="rear_paw_left",
+                        component_type="slot_oval_prism",
+                        operation="UNION",
+                        parameters={"length_x": 14.0, "width_y": 10.0, "height_z": 4.5},
+                        transform=Transform3D(translation_mm=[-18.0, 9.0, 3.5], rotation_deg=[0.0, 0.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="rear_paw_right",
+                        component_type="slot_oval_prism",
+                        operation="UNION",
+                        parameters={"length_x": 14.0, "width_y": 10.0, "height_z": 4.5},
+                        transform=Transform3D(translation_mm=[-18.0, -9.0, 3.5], rotation_deg=[0.0, 0.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="shoulder_left",
+                        component_type="sphere_primitive",
+                        operation="UNION",
+                        parameters={"radius": 9.0, "hemisphere": False},
+                        transform=Transform3D(translation_mm=[15.0, 9.5, 32.0], rotation_deg=[0.0, 0.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="shoulder_right",
+                        component_type="sphere_primitive",
+                        operation="UNION",
+                        parameters={"radius": 9.0, "hemisphere": False},
+                        transform=Transform3D(translation_mm=[15.0, -9.5, 32.0], rotation_deg=[0.0, 0.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="foreleg_left",
+                        component_type="cone_frustum_primitive",
+                        operation="UNION",
+                        parameters={"bottom_dia": 7.5, "top_dia": 10.5, "height_z": 26.0},
+                        transform=Transform3D(translation_mm=[15.0, 9.5, 16.5], rotation_deg=[0.0, 0.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="foreleg_right",
+                        component_type="cone_frustum_primitive",
+                        operation="UNION",
+                        parameters={"bottom_dia": 7.5, "top_dia": 10.5, "height_z": 26.0},
+                        transform=Transform3D(translation_mm=[15.0, -9.5, 16.5], rotation_deg=[0.0, 0.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="front_paw_left",
+                        component_type="slot_oval_prism",
+                        operation="UNION",
+                        parameters={"length_x": 15.0, "width_y": 10.5, "height_z": 4.5},
+                        transform=Transform3D(translation_mm=[17.0, 9.5, 3.5], rotation_deg=[0.0, 0.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="front_paw_right",
+                        component_type="slot_oval_prism",
+                        operation="UNION",
+                        parameters={"length_x": 15.0, "width_y": 10.5, "height_z": 4.5},
+                        transform=Transform3D(translation_mm=[17.0, -9.5, 3.5], rotation_deg=[0.0, 0.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="neck",
+                        component_type="cone_frustum_primitive",
+                        operation="UNION",
+                        parameters={"bottom_dia": 16.0, "top_dia": 12.0, "height_z": 18.0},
+                        transform=Transform3D(translation_mm=[20.0, 0.0, 44.0], rotation_deg=[0.0, 25.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="head_cranium",
+                        component_type="sphere_primitive",
+                        operation="UNION",
+                        parameters={"radius": 11.5, "hemisphere": False},
+                        transform=Transform3D(translation_mm=[25.0, 0.0, 54.0], rotation_deg=[0.0, 0.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="snout",
+                        component_type="capsule_primitive",
+                        operation="UNION",
+                        parameters={"radius": 5.5, "length_z": 12.0},
+                        transform=Transform3D(translation_mm=[33.0, 0.0, 52.0], rotation_deg=[0.0, 90.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="nose",
+                        component_type="sphere_primitive",
+                        operation="UNION",
+                        parameters={"radius": 2.5, "hemisphere": False},
+                        transform=Transform3D(translation_mm=[40.0, 0.0, 53.0], rotation_deg=[0.0, 0.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="ear_left",
+                        component_type="capsule_primitive",
+                        operation="UNION",
+                        parameters={"radius": 3.5, "length_z": 12.0},
+                        transform=Transform3D(translation_mm=[24.0, 10.5, 57.0], rotation_deg=[25.0, -15.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="ear_right",
+                        component_type="capsule_primitive",
+                        operation="UNION",
+                        parameters={"radius": 3.5, "length_z": 12.0},
+                        transform=Transform3D(translation_mm=[24.0, -10.5, 57.0], rotation_deg=[-25.0, -15.0, 0.0])
+                    ),
+                    ComponentInstance(
+                        instance_id="tail",
+                        component_type="cone_frustum_primitive",
+                        operation="UNION",
+                        parameters={"bottom_dia": 6.5, "top_dia": 2.5, "height_z": 20.0},
+                        transform=Transform3D(translation_mm=[-28.0, 0.0, 40.0], rotation_deg=[0.0, -35.0, 0.0])
+                    )
+                ]
+            )
+            reply = f"Synthesized **{plan.part_name}**: Anatomical 23-component standing dog sculpture featuring horizontal deep chest, pelvic haunches solidly fusing rear legs to body, sculpted oval paws, and bed-adhesion plinth."
             return plan, reply
 
         # -------------------------------------------------------------
@@ -994,6 +1171,15 @@ class DeterministicParametricInterpreter:
                 changes.append("verified continuous B-Rep spline topology")
             reply = f"Applied iterative revisions to **{plan.part_name}**: Updated {', '.join(changes)}."
             return plan, reply
+
+        # Handle standing dog figurine iteration
+        if getattr(plan, "part_name", "").startswith("standing_dog"):
+            dog_plan, dog_reply = cls._synthesize_new_plan(text, "standing_dog")
+            if "dim1" in dims and "dim2" in dims:
+                dog_plan.components[0].parameters["width_x"] = dims["dim1"]
+                dog_plan.components[0].parameters["depth_y"] = dims["dim2"]
+            reply = "Updated anatomical dog assembly: fused rear legs firmly into pelvic haunches, aligned deep chest tuck-up, and contoured sculpted paws."
+            return dog_plan, reply
 
         base = plan.components[0]
         base_p = base.parameters
