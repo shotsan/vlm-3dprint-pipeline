@@ -229,7 +229,8 @@ class VLMClient:
         # Run via agy -p (non-interactive single prompt with permissions bypassed for automated CAD generation)
         cmd = [agy_bin, "--dangerously-skip-permissions", "-p", full_prompt]
 
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        # Allow sufficient time for the AI model to reason, plan complex CAD, and output full AST
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         if proc.returncode != 0:
             raise RuntimeError(f"Antigravity CLI execution failed (exit {proc.returncode}): {proc.stderr}")
         return proc.stdout.strip()

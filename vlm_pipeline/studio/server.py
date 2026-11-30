@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -191,54 +192,45 @@ async def chat_iterate(req: ChatRequest):
             )
             state.assembly_plan = plan
         else:
-            try:
-                if state.assembly_plan is None:
-                    if not state.image_path:
-                        sample_img = SESSION_DIR / "sample.png"
-                        from PIL import Image
-                        Image.new("RGB", (400, 400), (240, 240, 240)).save(sample_img)
-                        state.image_path = sample_img
+            # Genuine AI Agent Execution (Antigravity CLI or Cloud VLM)
+            if state.assembly_plan is None:
+                if not state.image_path:
+                    sample_img = SESSION_DIR / "sample.png"
+                    from PIL import Image
+                    Image.new("RGB", (400, 400), (240, 240, 240)).save(sample_img)
+                    state.image_path = sample_img
 
-                    flow = DeterministicTaskFlow(vlm_client=vlm_client)
-                    plan = flow.step1_extract_assembly_plan(state.image_path, user_guidance=user_msg)
-                    state.assembly_plan = plan
-                    assistant_reply = f"Generated mechanical assembly: **{plan.part_name}** ({len(plan.components)} components)."
-                else:
-                    iteration_prompt = f"""Update the existing AssemblyPlan based on user request:
+                flow = DeterministicTaskFlow(vlm_client=vlm_client)
+                plan = flow.step1_extract_assembly_plan(state.image_path, user_guidance=user_msg)
+                state.assembly_plan = plan
+                assistant_reply = f"Generated mechanical assembly via **{vlm_client.provider.upper()}**: **{plan.part_name}** ({len(plan.components)} components)."
+            else:
+                iteration_prompt = f"""Update the existing AssemblyPlan based on user request:
 User Feedback: "{user_msg}"
 
 Current AssemblyPlan:
 {state.assembly_plan.model_dump_json(indent=2)}
 """
-                    img_paths = [state.image_path] if state.image_path and state.image_path.exists() else []
-                    raw_output = vlm_client.complete_multimodal(
-                        prompt=iteration_prompt,
-                        image_paths=img_paths,
-                        system_prompt=ITERATION_SYSTEM_PROMPT,
-                        temperature=0.0
-                    )
-
-                    cleaned = raw_output.strip()
-                    if "```json" in cleaned:
-                        cleaned = cleaned.split("```json")[1].split("```")[0].strip()
-                    elif "```" in cleaned:
-                        cleaned = cleaned.split("```")[1].split("```")[0].strip()
-                    match = re.search(r"\{[\s\S]*\}", cleaned)
-                    if match:
-                        plan_dict = json.loads(match.group(0))
-                        state.assembly_plan = AssemblyPlan(**plan_dict)
-                        assistant_reply = f"Applied iterative revisions to **{state.assembly_plan.part_name}**."
-                    else:
-                        assistant_reply = "Updated assembly parameters."
-            except Exception as e:
-                # Graceful fallback: synthesize plan using interpreter rather than crashing with 500
-                print(f"[Studio AI Fallback] {e}. Falling back to parametric engine.")
-                plan, assistant_reply = DeterministicParametricInterpreter.process_prompt(
-                    prompt=user_msg,
-                    current_plan=state.assembly_plan
+                img_paths = [state.image_path] if state.image_path and state.image_path.exists() else []
+                raw_output = vlm_client.complete_multimodal(
+                    prompt=iteration_prompt,
+                    image_paths=img_paths,
+                    system_prompt=ITERATION_SYSTEM_PROMPT,
+                    temperature=0.0
                 )
-                state.assembly_plan = plan
-                assistant_reply = f"Synthesized **{plan.part_name}** (Fallback mode due to CLI latency: {str(e)[:80]})."
+
+                cleaned = raw_output.strip()
+                if "```json" in cleaned:
+                    cleaned = cleaned.split("```json")[1].split("```")[0].strip()
+                elif "```" in cleaned:
+                    cleaned = cleaned.split("```")[1].split("```")[0].strip()
+                match = re.search(r"\{[\s\S]*\}", cleaned)
+                if match:
+                    plan_dict = json.loads(match.group(0))
+                    state.assembly_plan = AssemblyPlan(**plan_dict)
+                    assistant_reply = f"Applied iterative revisions via **{vlm_client.provider.upper()}** to **{state.assembly_plan.part_name}**."
+                else:
+                    assistant_reply = "Updated assembly parameters."
 
         # 2. Compile Updated Geometry via OpenCASCADE
         cad_outputs = AssemblyCompiler.compile_to_cad(state.assembly_plan, SESSION_DIR / "cad")
