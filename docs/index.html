@@ -698,7 +698,7 @@
             <div class="nav-group">
                 <div class="nav-title">Tooling & Manufacturing</div>
                 <ul class="nav-list">
-                    <li class="nav-item"><a href="#catalog">Component Catalog <span class="nav-badge">105+</span></a></li>
+                    <li class="nav-item"><a href="#catalog">Component Catalog <span class="nav-badge">119+</span></a></li>
                     <li class="nav-item"><a href="#slicer">OrcaSlicer CLI <span class="nav-badge">G-code</span></a></li>
                     <li class="nav-item"><a href="#bambu">Bambu P1S LAN <span class="nav-badge">FTPS/MQTT</span></a></li>
                 </ul>
@@ -863,9 +863,9 @@ vlm-print setup-slicer</code></pre>
 
             <!-- SECTION: Component Catalog -->
             <section id="catalog">
-                <h2 class="section-title">Exhaustive Component Catalog</h2>
+                <h2 class="section-title">Exhaustive Component Catalog (119+ Verified Standards)</h2>
                 <p>
-                    The catalog encompasses 105+ verified mechanical standards across 8 engineering disciplines:
+                    The catalog encompasses 119+ verified open-source mechanical standards across 10 engineering disciplines, integrating standards from ISO, DIN, ASME, OpenSCAD/BOSL2, OpenBuilds, and RepRap:
                 </p>
 
                 <div class="table-wrapper">
@@ -894,39 +894,49 @@ vlm-print setup-slicer</code></pre>
                                 <td><code>count_x</code>, <code>count_y</code>, <code>pitch_x</code>, <code>pitch_y</code>, <code>pitch_circle_dia</code>, <code>rib_thickness</code>, <code>spacing_mm</code></td>
                             </tr>
                             <tr>
-                                <td><strong>Fasteners</strong></td>
-                                <td>ISO 4762 (Socket Head), ISO 7380 (Button Head), ISO 10642 (Countersunk), DIN 933 (Hex Bolt), Ruthex Heat-Set Inserts, DIN 934 Nut Traps</td>
-                                <td><code>size (M2-M8)</code>, <code>length</code>, <code>fit (Close/Normal/Loose)</code></td>
+                                <td><strong>Fasteners & Leadscrews</strong></td>
+                                <td>ISO 4762 (Socket Head), ISO 7380 (Button Head), ISO 10642 (Countersunk), DIN 933 (Hex Bolt), Ruthex Heat-Set Inserts, DIN 934 Nut Traps, T8 Acme Leadscrew Nut Mount (<code>acme_leadscrew_nut_mount</code>), Nyloc Nut Traps (<code>nyloc_nut_trap</code>), Knurled Thumb Screws (<code>thumb_screw_knurled</code>), Hex Standoff Bosses (<code>standoff_hex_spacer</code>), Precision Dowel Pins (<code>press_fit_dowel_pin</code>), Circlip Grooves (<code>circlip_snap_ring_groove</code>), Spring-Loaded Anti-Backlash Blocks (<code>anti_backlash_nut_block</code>)</td>
+                                <td><code>size (M2-M8)</code>, <code>length</code>, <code>fit (Close/Normal/Loose)</code>, <code>pitch_circle_dia</code>, <code>groove_width</code></td>
                             </tr>
                             <tr>
-                                <td><strong>Bearings</strong></td>
-                                <td>ISO 15 Deep Groove (608, 624, 625, 688, 6000, 6001), Flanged, Press-fit Cavities</td>
-                                <td><code>bearing_standard</code>, <code>press_fit_clearance_mm</code>, <code>shaft_clearance_mm</code></td>
+                                <td><strong>Bearings & Linear Motion</strong></td>
+                                <td>ISO 15 Deep Groove (608, 624, 625, 688, 6000, 6001), Needle Roller Bearings (<code>needle_roller_bearing</code>), Thrust Bearings (<code>thrust_ball_bearing</code>), KP08 / KFL08 Pillow Blocks (<code>pillow_block_bearing_kp08</code>), Igus DryLin Polymer Bushings (<code>igus_drylin_bushing_sleeve</code>), LMK8UU Flanged Bearings (<code>flanged_linear_bearing_lmk8uu</code>), OpenBuilds Dual V-Wheels (<code>v_groove_roller_bearing</code>), Swivel Turntable Plates (<code>lazy_susan_turntable_bearing</code>), Spherical Heim Joints (<code>spherical_rod_end_bearing</code>)</td>
+                                <td><code>bearing_standard</code>, <code>press_fit_clearance_mm</code>, <code>shaft_dia</code>, <code>flange_type</code></td>
                             </tr>
                             <tr>
-                                <td><strong>Gearing</strong></td>
-                                <td>Involute Spur Gears, Helical Gears, GT2 Timing Pulleys (2mm pitch), Roller Chain Sprockets</td>
-                                <td><code>teeth_count</code>, <code>module</code>, <code>face_width</code>, <code>bore_dia</code>, <code>d_flat_depth</code></td>
+                                <td><strong>Motors, Servos & Actuators</strong></td>
+                                <td>NEMA 08, 11, 14, 17, 23, 34 Stepper Mounts, SG90 Micro Servo Cradles (<code>micro_servo_mount_sg90</code>), MG996R Standard Servo Brackets (<code>standard_servo_mount_mg996r</code>), Drone Brushless Motor Mounts (<code>brushless_drone_motor_mount</code>), TT DC Gear Motor Brackets (<code>dc_gear_motor_tt_bracket</code>), Solenoid Pockets (<code>solenoid_actuator_pocket</code>), Flexible Spiral Shaft Couplers (<code>stepper_flexible_shaft_coupler</code>), Mechanical & Optical Endstops (<code>endstop_microswitch_mount</code>, <code>optical_endstop_sensor_mount</code>)</td>
+                                <td><code>nema_size</code>, <code>slotted_holes</code>, <code>pcd_inner/outer</code>, <code>pin_pitch</code></td>
                             </tr>
                             <tr>
-                                <td><strong>Motors</strong></td>
-                                <td>NEMA 08, 11, 14, 17, 23, 34 Stepper Faceplates, Spindle Clamps</td>
-                                <td><code>nema_size</code>, <code>slotted_holes</code>, <code>slot_travel_mm</code></td>
+                                <td><strong>Structural Framing & Extrusions</strong></td>
+                                <td>Corner L-Brackets with Triangular Gussets, 2020 3-Way Corner Cubes (<code>corner_cube_connector_2020</code>), 45° Corner Gussets (<code>gusset_bracket_45_degree</code>), Tube Clamping Collars (<code>pipe_tube_clamp_collar</code>), Flanged Wall Mounts (<code>flanged_wall_mounting_bracket</code>), DIN Rail 35mm Clips (<code>din_rail_mounting_clip</code>), Honeycomb Isogrid Panels (<code>honeycomb_structural_panel</code>)</td>
+                                <td><code>leg_length</code>, <code>bracket_width</code>, <code>tube_dia</code>, <code>cell_size</code>, <code>wall_thickness</code></td>
                             </tr>
                             <tr>
-                                <td><strong>Structural</strong></td>
-                                <td>Corner L-Brackets with Triangular Gussets, Mounting Plates, Electronics Enclosure Shells</td>
-                                <td><code>leg_length</code>, <code>bracket_width</code>, <code>wall_thickness</code>, <code>corner_radius</code></td>
+                                <td><strong>Gearing & Power Transmission</strong></td>
+                                <td>Involute Spur Gears, Helical Gears (<code>helical_gear_pair</code>), Internal Epicyclic Ring Gears (<code>internal_ring_gear</code>), Planetary Carriers (<code>planetary_gearbox_carrier</code>), 90° Miter Bevel Gears (<code>bevel_gear_miter</code>), Worm Drives (<code>worm_gear_drive</code>), Linear Gear Racks (<code>rack_and_pinion_gear</code>), GT2 Timing Belt Tensioners (<code>gt2_belt_tensioner_clamp</code>), Idler Pulley Forks (<code>gt2_idler_pulley_bracket</code>), V-Belt Sheaves (<code>v_belt_pulley_profile</code>)</td>
+                                <td><code>teeth_count</code>, <code>module</code>, <code>helix_angle_deg</code>, <code>starts</code>, <code>belt_width</code></td>
                             </tr>
                             <tr>
-                                <td><strong>Aerodynamics</strong></td>
-                                <td>Printable Aerodynamic Gliders & Toy Airplanes (Fuselage, Swept Wings, Stabilizers, Axle Mount)</td>
-                                <td><code>fuselage_length</code>, <code>wingspan</code>, <code>wing_thickness</code></td>
+                                <td><strong>Joinery & Compliant Mechanisms</strong></td>
+                                <td>Living Hinges (<code>living_hinge_flexure</code>), Bayonet Twist Locks (<code>bayonet_twist_lock_joint</code>), Ball & Socket Joints (<code>ball_and_socket_joint</code>), Bistable Compliant Switches (<code>bistable_compliant_switch</code>), Cross Flexure Pivots (<code>cross_flexure_pivot</code>), Spring Detent Latches (<code>spring_detent_latch</code>), Annular Snap Rings (<code>snap_fit_annular_ring</code>), Sliding Dovetails (<code>sliding_dovetail_stop</code>)</td>
+                                <td><code>hinge_thickness</code>, <code>lug_count</code>, <code>ball_dia</code>, <code>beam_thickness</code>, <code>socket_clearance</code></td>
                             </tr>
                             <tr>
-                                <td><strong>DFM Utilities</strong></td>
-                                <td>45° Teardrop Horizontal Self-Supporting Bores, Hexagonal Honeycomb Vent Grills</td>
-                                <td><code>diameter</code>, <code>length</code>, <code>hex_width</code>, <code>strut_thickness</code></td>
+                                <td><strong>Fluidics & Bottle Interfaces</strong></td>
+                                <td>ISBT PCO-1881 Bottle Threads (<code>pco1881_bottle_thread_socket</code>), Regular/Wide Mason Jar Rings (<code>mason_jar_threaded_lid_ring</code>), Modular Loc-Line Coolant Hose (<code>loc_line_flexible_coolant_nozzle</code>), Multi-Ridge Barbed Hose Fittings (<code>barbed_hose_fitting</code>), PC4-M6 Bowden PTFE Couplers (<code>bowden_ptfe_tube_coupler_pc4_m6</code>), Bernoulli Venturi Funnels (<code>venturi_suction_funnel</code>)</td>
+                                <td><code>thread_major_dia</code>, <code>thread_pitch</code>, <code>hose_id</code>, <code>barb_count</code>, <code>throat_dia</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Electronics & Enclosure Hardware</strong></td>
+                                <td>Raspberry Pi 4B Bosses (<code>raspberry_pi_4_mounting_bosses</code>), Arduino Uno Mounts (<code>arduino_uno_mounting_bosses</code>), ESP32 Cradles (<code>esp32_wroom_devkit_holder</code>), PG7/PG9 Cable Gland Bosses (<code>cable_gland_strain_relief_pg7</code>), Keystone RJ45/HDMI Snaps (<code>keystone_jack_snap_pocket</code>), KCD1 Rocker Switch Cutouts (<code>toggle_rocker_switch_cutout</code>), Potentiometer Dial Bosses (<code>potentiometer_dial_boss</code>), C14 Fused Power Inlets (<code>iec_power_inlet_c14_socket</code>), IP67 Waterproof O-Ring Channels (<code>o_ring_gasket_seal_groove</code>), 18650 Battery Clips (<code>battery_holder_18650_clip</code>), PCB Slide-In Guides (<code>pcb_slide_in_card_guide</code>)</td>
+                                <td><code>boss_height</code>, <code>cord_thickness</code>, <code>groove_depth</code>, <code>cell_count</code>, <code>slot_width</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>DFM Printing Aids</strong></td>
+                                <td>45° Teardrop Horizontal Self-Supporting Bores, Hexagonal Honeycomb Vent Grills, 0.2mm Sacrificial Bridging Floors (<code>bridging_sacrificial_support_membrane</code>), Anti-Warp Corner Brim Mouse Ears (<code>anti_warp_corner_brim_mouse_ear</code>)</td>
+                                <td><code>diameter</code>, <code>length</code>, <code>layer_height</code>, <code>disc_diameter</code></td>
                             </tr>
                         </tbody>
                     </table>
@@ -1134,7 +1144,7 @@ vlm-print status</code></pre>
                             </tr>
                             <tr>
                                 <td><code>vlm-print catalog</code></td>
-                                <td>Prints all 105+ building blocks, scalar parameter boundaries, and standard engineering definitions.</td>
+                                <td>Prints all 119+ building blocks, scalar parameter boundaries, and standard engineering definitions.</td>
                             </tr>
                             <tr>
                                 <td><code>vlm-print serve</code></td>
@@ -1215,6 +1225,116 @@ vlm-print status</code></pre>
                     <div class="callout-content">
                         <strong>Mathematically Watertight:</strong> Because lofts and revolves are computed directly by the OpenCASCADE B-Rep geometric kernel, the output mesh has 0 non-manifold edges, 0 zero-area faces, and guaranteed 2-manifold boundary volume. OrcaSlicer slices it with organic tree supports in seconds.
                     </div>
+                </div>
+            </section>
+
+            <!-- SECTION: FastMCP Server & Terminal AI Agents -->
+            <section id="mcp-server">
+                <h2 class="section-title">Terminal AI Agents & FastMCP Server (Claude Code & Google Antigravity)</h2>
+                <p>
+                    Rather than relying solely on raw REST APIs, <code>vlm-3dprint-pipeline</code> natively integrates with modern terminal-based agent tools—specifically <strong>Claude Code (<code>claude</code>)</strong> and <strong>Google Antigravity (<code>agy</code>)</strong>.
+                </p>
+                <p>
+                    These terminal agents possess full multimodal vision capabilities (inspecting reference photos, STL renders, and sliced layer previews), file access, and self-correcting iterative reasoning.
+                </p>
+
+                <div class="grid-2">
+                    <div class="card">
+                        <div class="card-icon">⚡</div>
+                        <div class="card-title">1. Agent Orchestrator Mode (MCP)</div>
+                        <p class="card-desc">Run <code>vlm-print mcp</code> over standard I/O. Claude Code or Antigravity acts as the autonomous lead engineer, generating CAD ASTs, inspecting STL meshes, triggering headless OrcaSlicer, and auto-correcting any non-manifold edges or steep overhangs.</p>
+                    </div>
+                    <div class="card">
+                        <div class="card-icon">💻</div>
+                        <div class="card-title">2. Headless VLM CLI Provider</div>
+                        <p class="card-desc">Use <code>--vlm-provider claude-cli</code> or <code>antigravity</code> directly in <code>vlm-print run</code>. The pipeline pipes prompts and images to your local authenticated CLI binary without needing separate API keys or token subscriptions.</p>
+                    </div>
+                </div>
+
+                <h3 style="margin-top: 24px; font-size: 1.15rem; color: var(--text-heading);">Connecting Claude Code</h3>
+                <p>Add the pipeline as an MCP server with a single command:</p>
+                <div class="code-container">
+                    <div class="code-header">
+                        <div class="code-dots">
+                            <div class="code-dot dot-red"></div>
+                            <div class="code-dot dot-yellow"></div>
+                            <div class="code-dot dot-green"></div>
+                        </div>
+                        <button class="btn-copy" onclick="copySnippet(this)">Copy</button>
+                    </div>
+                    <pre><code># Register vlm-print as an MCP server inside Claude Code
+claude mcp add vlm-3dprint -- vlm-print mcp
+
+# Now in Claude Code, invoke CAD design directly:
+# "Design a 608 bearing housing with 4 M3 bolt holes, slice it for Bambu P1S, and verify DFM."</code></pre>
+                </div>
+
+                <h3 style="margin-top: 24px; font-size: 1.15rem; color: var(--text-heading);">Connecting Google Antigravity (agy)</h3>
+                <p>Configure the MCP server in Antigravity or pass it to headless print mode:</p>
+                <div class="code-container">
+                    <div class="code-header">
+                        <div class="code-dots">
+                            <div class="code-dot dot-red"></div>
+                            <div class="code-dot dot-yellow"></div>
+                            <div class="code-dot dot-green"></div>
+                        </div>
+                        <button class="btn-copy" onclick="copySnippet(this)">Copy</button>
+                    </div>
+                    <pre><code># Register in Antigravity CLI
+agy mcp add vlm-3dprint vlm-print mcp
+
+# Run pipeline using Antigravity as the headless multimodal reasoning backend
+vlm-print run sketch.png --vlm-provider antigravity --guidance "Reinforce base with 45° chamfer"</code></pre>
+                </div>
+
+                <h3 style="margin-top: 24px; font-size: 1.15rem; color: var(--text-heading);">Exposed MCP Tools</h3>
+                <div class="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Tool Name</th>
+                                <th>Arguments</th>
+                                <th>Description</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><code>synthesize_cad_model</code></td>
+                                <td><code>prompt: str</code>, <code>output_dir: str</code></td>
+                                <td>Intelligently routes natural language to the 119+ catalog or continuous generative B-spline lofts, compiling to STEP & STL.</td>
+                            </tr>
+                            <tr>
+                                <td><code>compile_cad_plan</code></td>
+                                <td><code>plan_json: str</code></td>
+                                <td>Compiles an exact <code>GenerativeCADPlan</code> or <code>AssemblyPlan</code> JSON AST into OpenCASCADE solids.</td>
+                            </tr>
+                            <tr>
+                                <td><code>list_catalog_components</code></td>
+                                <td><code>category: Optional[str]</code></td>
+                                <td>Returns available verified mechanical standards, parameter descriptions, and min/max Pydantic bounds.</td>
+                            </tr>
+                            <tr>
+                                <td><code>slice_stl_for_bambu</code></td>
+                                <td><code>stl_path: str</code>, <code>tree_supports: bool</code></td>
+                                <td>Executes headless OrcaSlicer CLI generating a Bambu P1S <code>.gcode.3mf</code> with print time and filament estimates.</td>
+                            </tr>
+                            <tr>
+                                <td><code>audit_mesh_printability</code></td>
+                                <td><code>stl_path: str</code></td>
+                                <td>Verifies 2-manifold boundaries, zero non-manifold edges, volume, and highlights overhang faces &gt; 45°.</td>
+                            </tr>
+                            <tr>
+                                <td><code>get_bambu_p1s_status</code></td>
+                                <td><em>none</em></td>
+                                <td>Streams live nozzle/bed temperatures and print progress over local MQTT TLS.</td>
+                            </tr>
+                            <tr>
+                                <td><code>dispatch_print_to_bambu</code></td>
+                                <td><code>file_3mf_path: str</code></td>
+                                <td>Uploads 3MF directly over local FTP and starts printing on the Bambu Lab P1S.</td>
+                            </tr>
+                        </tbody>
+                    </table>
                 </div>
             </section>
 

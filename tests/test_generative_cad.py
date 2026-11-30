@@ -1,4 +1,5 @@
 import os
+import json
 import pathlib
 import pytest
 import build123d as b3d
@@ -6,6 +7,24 @@ from vlm_pipeline.workflow.schema import GenerativeCADPlan, SketchProfile, Gener
 from vlm_pipeline.library.cad_engine import GenerativeCADBuilder
 from vlm_pipeline.workflow.parametric_interpreter import DeterministicParametricInterpreter
 from vlm_pipeline.workflow.compiler import AssemblyCompiler
+from vlm_pipeline.library.catalog import COMPONENT_CATALOG
+
+def test_catalog_exceeds_105_standards():
+    """Verify that the verified engineering standards catalog exceeds 105+ parts."""
+    total_parts = len(COMPONENT_CATALOG)
+    assert total_parts >= 105, f"Expected >= 105 components, but found {total_parts}"
+
+    # Verify categories exist
+    categories = {defn.category for defn in COMPONENT_CATALOG.values()}
+    assert "fasteners" in categories
+    assert "bearings" in categories
+    assert "motors" in categories
+    assert "structural" in categories
+    assert "transmission" in categories
+    assert "joinery" in categories
+    assert "fluidics" in categories
+    assert "electronics" in categories
+    assert "dfm" in categories
 
 def test_parametric_interpreter_detects_bird():
     interpreter = DeterministicParametricInterpreter()

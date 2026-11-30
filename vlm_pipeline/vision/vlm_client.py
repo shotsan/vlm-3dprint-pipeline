@@ -39,7 +39,13 @@ class VLMClient:
         system_prompt: Optional[str] = None,
         temperature: float = 0.2
     ) -> str:
-        """Send a prompt with one or more images to the VLM."""
+        """Send a prompt with one or more images to the VLM or Agent CLI."""
+        # Check CLI terminal agents first (don't require API keys)
+        if self.provider in ["claude-cli", "claude_cli"]:
+            return self._call_claude_cli(prompt, image_paths, system_prompt)
+        elif self.provider in ["antigravity", "agy", "antigravity-cli"]:
+            return self._call_antigravity_cli(prompt, image_paths, system_prompt)
+
         api_key = (
             self.api_key
             or os.getenv("GEMINI_API_KEY")
@@ -178,3 +184,52 @@ class VLMClient:
             max_tokens=4096
         )
         return response.choices[0].message.content or ""
+
+    def _call_claude_cli(
+        self, prompt: str, image_paths: List[Path], system_prompt: Optional[str]
+    ) -> str:
+        """Invokes Claude Code CLI in non-interactive batch prompt mode."""
+        import subprocess
+        import shutil
+
+        claude_bin = shutil.which("claude")
+        if not claude_bin:
+            raise FileNotFoundError(
+                "Claude Code CLI ('claude') not found in PATH. Install via `npm install -g @anthropic-ai/claude-code`."
+            )
+
+        full_prompt = prompt
+        if system_prompt:
+            full_prompt = f"System: {system_prompt}\n\nUser: {prompt}"
+
+        cmd = [claude_bin, "-p", full_prompt]
+        for p in image_paths:
+            cmd.extend(["--file", str(p.resolve())])
+
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        if proc.returncode != 0:
+            raise RuntimeError(f"Claude Code CLI execution failed (exit {proc.returncode}): {proc.stderr}")
+        return proc.stdout.strip()
+
+    def _call_antigravity_cli(
+        self, prompt: str, image_paths: List[Path], system_prompt: Optional[str]
+    ) -> str:
+        """Invokes Google Antigravity CLI ('agy') in non-interactive batch prompt mode."""
+        import subprocess
+        import shutil
+
+        agy_bin = shutil.which("agy") or "/home/santosh/.local/bin/agy"
+        if not shutil.which("agy") and not Path(agy_bin).exists():
+            raise FileNotFoundError("Antigravity CLI ('agy') not found in PATH.")
+
+        full_prompt = prompt
+        if system_prompt:
+            full_prompt = f"{system_prompt}\n\n{prompt}"
+
+        # Run via agy -p (non-interactive single prompt)
+        cmd = [agy_bin, "-p", full_prompt]
+
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        if proc.returncode != 0:
+            raise RuntimeError(f"Antigravity CLI execution failed (exit {proc.returncode}): {proc.stderr}")
+        return proc.stdout.strip()
