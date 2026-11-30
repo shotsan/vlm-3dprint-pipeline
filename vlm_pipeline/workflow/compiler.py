@@ -305,6 +305,101 @@ class AssemblyCompiler:
                     radius=p.get("radius", 2.0),
                     target_edges=p.get("target_edges", "top")
                 )
+            else:
+                # Secondary Geometric Primitives (e.g. cylinder, rib, ellipsoid, cone)
+                sec_part = None
+                if c_type == "cylinder_primitive":
+                    sec_part = IndustrialCADBuilder.build_cylinder_primitive(
+                        diameter=p.get("diameter", 20.0),
+                        height_z=p.get("height_z", 30.0),
+                        chamfer_top=p.get("chamfer_top", 0.0),
+                        fillet_top=p.get("fillet_top", 0.0)
+                    )
+                elif c_type == "box_primitive":
+                    sec_part = IndustrialCADBuilder.build_box_primitive(
+                        length_x=p.get("length_x", 30.0),
+                        width_y=p.get("width_y", 30.0),
+                        height_z=p.get("height_z", 20.0),
+                        corner_radius=p.get("corner_radius", 0.0),
+                        chamfer_size=p.get("chamfer_size", 0.0)
+                    )
+                elif c_type == "cone_frustum_primitive":
+                    sec_part = IndustrialCADBuilder.build_cone_frustum_primitive(
+                        bottom_dia=p.get("bottom_dia", 30.0),
+                        top_dia=p.get("top_dia", 15.0),
+                        height_z=p.get("height_z", 25.0)
+                    )
+                elif c_type == "sphere_primitive":
+                    sec_part = IndustrialCADBuilder.build_sphere_primitive(
+                        radius=p.get("radius", 15.0),
+                        hemisphere=bool(p.get("hemisphere", False))
+                    )
+                elif c_type == "ellipsoid_primitive":
+                    sec_part = IndustrialCADBuilder.build_ellipsoid_primitive(
+                        radius_x=p.get("radius_x", 15.0),
+                        radius_z=p.get("radius_z", 20.0)
+                    )
+                elif c_type == "curved_arc_rib":
+                    sec_part = IndustrialCADBuilder.build_curved_rib(
+                        inner_radius=p.get("inner_radius", 15.0),
+                        thickness=p.get("thickness", 3.0),
+                        height_z=p.get("height_z", 20.0),
+                        arc_angle_deg=p.get("arc_angle_deg", 90.0)
+                    )
+                elif c_type == "torus_primitive":
+                    sec_part = IndustrialCADBuilder.build_torus_primitive(
+                        major_radius=p.get("major_radius", 25.0),
+                        minor_radius=p.get("minor_radius", 5.0)
+                    )
+                elif c_type == "capsule_primitive":
+                    sec_part = IndustrialCADBuilder.build_capsule_primitive(
+                        radius=p.get("radius", 10.0),
+                        length_z=p.get("length_z", 25.0)
+                    )
+                elif c_type == "pyramid_primitive":
+                    sec_part = IndustrialCADBuilder.build_pyramid_primitive(
+                        base_radius=p.get("base_radius", 20.0),
+                        height_z=p.get("height_z", 30.0),
+                        sides=int(p.get("sides", 4))
+                    )
+                elif c_type == "frustum_pyramid_primitive":
+                    sec_part = IndustrialCADBuilder.build_frustum_pyramid_primitive(
+                        bottom_size=p.get("bottom_size", 30.0),
+                        top_size=p.get("top_size", 15.0),
+                        height_z=p.get("height_z", 25.0),
+                        sides=int(p.get("sides", 4))
+                    )
+                elif c_type == "slot_oval_prism":
+                    sec_part = IndustrialCADBuilder.build_slot_oval_prism(
+                        length_x=p.get("length_x", 40.0),
+                        width_y=p.get("width_y", 20.0),
+                        height_z=p.get("height_z", 10.0)
+                    )
+                elif c_type == "trapezoidal_prism":
+                    sec_part = IndustrialCADBuilder.build_trapezoidal_prism(
+                        bottom_width=p.get("bottom_width", 40.0),
+                        top_width=p.get("top_width", 20.0),
+                        height_z=p.get("height_z", 20.0),
+                        depth_y=p.get("depth_y", 25.0)
+                    )
+
+                if sec_part is not None:
+                    import build123d as b3d
+                    rot = getattr(comp.transform, "rotation_deg", [0.0, 0.0, 0.0])
+                    if rot and any(r != 0 for r in rot):
+                        if rot[0]: sec_part = sec_part.rotate(b3d.Axis.X, rot[0])
+                        if rot[1]: sec_part = sec_part.rotate(b3d.Axis.Y, rot[1])
+                        if rot[2]: sec_part = sec_part.rotate(b3d.Axis.Z, rot[2])
+                    if trans and any(t != 0 for t in trans):
+                        sec_part = sec_part.translate(trans)
+
+                    op = getattr(comp, "operation", "UNION")
+                    if op == "DIFFERENCE":
+                        part = part.cut(sec_part)
+                    elif op == "INTERSECTION":
+                        part = part.intersect(sec_part)
+                    else:  # UNION / BASE
+                        part = part.fuse(sec_part)
 
         # Export STEP & STL
         return IndustrialCADBuilder.export_cad(part, output_dir, plan.part_name)

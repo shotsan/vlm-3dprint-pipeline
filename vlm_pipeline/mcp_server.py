@@ -32,13 +32,14 @@ def start_mcp_server():
     mcp = FastMCP("Bambu-VLM-Print-Pipeline")
 
     @mcp.tool()
-    def synthesize_cad_model(prompt: str, output_dir: str = "./output/mcp") -> str:
+    def synthesize_cad_model(prompt: str, output_dir: str = "./output/studio_active") -> str:
         """Synthesizes deterministic CAD geometry from a natural language request.
         
         Automatically routes between:
-        - 119+ Calibrated Mechanical Standards (gears, bearings, NEMA mounts, fasteners, brackets)
+        - 130+ Calibrated Mechanical Standards (gears, bearings, NEMA mounts, fasteners, brackets)
         - Continuous Generative CAD Engine (B-spline lofts, revolves, sweeps, organic bird/vessel forms)
         
+        Outputs directly to the shared Web Studio active workspace so the 3D viewport updates live.
         Returns paths to the generated B-Rep STEP and watertight 2-manifold STL.
         """
         interpreter = DeterministicParametricInterpreter()
@@ -61,9 +62,101 @@ def start_mcp_server():
             "part_name": getattr(plan, "part_name", "model"),
             "step_path": str(artifacts.get("step")),
             "stl_path": str(artifacts.get("stl")),
-            "dfm_audit": dfm_report
+            "plan_json": plan.model_dump_json() if hasattr(plan, "model_dump_json") else json.dumps(plan),
+            "dfm_audit": dfm_report,
+            "viewport_url": "http://127.0.0.1:8000"
         }
         return json.dumps(result, indent=2)
+
+    @mcp.tool()
+    def iterate_cad_model(feedback: str, current_plan_json: Optional[str] = None, output_dir: str = "./output/studio_active") -> str:
+        """Iteratively modifies an existing CAD design based on feedback and updates the 3D viewport.
+        
+        Example feedback: 'increase outer petal flare by 15 degrees', 'change screw from M3 to M4', 'increase wall thickness to 3mm'.
+        """
+        out_path = Path(output_dir)
+        current_plan = None
+        if current_plan_json:
+            try:
+                p_dict = json.loads(current_plan_json)
+                if "features" in p_dict:
+                    from vlm_pipeline.workflow.schema import GenerativeCADPlan
+                    current_plan = GenerativeCADPlan.model_validate(p_dict)
+                else:
+                    from vlm_pipeline.workflow.schema import AssemblyPlan
+                    current_plan = AssemblyPlan.model_validate(p_dict)
+            except Exception:
+                pass
+
+        plan, explanation = DeterministicParametricInterpreter.process_prompt(feedback, current_plan=current_plan)
+        compiler = AssemblyCompiler()
+        artifacts = compiler.compile_to_cad(plan, out_path)
+
+        stl_path = artifacts.get("stl")
+        dfm_report = {}
+        if stl_path and stl_path.exists():
+            audit = FallbackMeshEngine.audit_stl(stl_path)
+            dfm_report = audit.model_dump()
+
+        return json.dumps({
+            "status": "iterated",
+            "explanation": explanation,
+            "part_name": getattr(plan, "part_name", "model"),
+            "step_path": str(artifacts.get("step")),
+            "stl_path": str(artifacts.get("stl")),
+            "plan_json": plan.model_dump_json() if hasattr(plan, "model_dump_json") else json.dumps(plan),
+            "dfm_audit": dfm_report,
+            "viewport_url": "http://127.0.0.1:8000"
+        }, indent=2)
+
+    @mcp.tool()
+    def execute_cad_code(python_code: str, part_name: str = "custom_model", output_dir: str = "./output/studio_active") -> str:
+        """Executes a custom build123d / OpenCASCADE Python script and compiles it into 3D B-Rep geometry.
+        
+        The script should define a variable `result_part` or `part` holding a build123d Part, Solid, or Compound.
+        Updates the Web Studio active session so the model renders immediately in the live 3D viewport.
+        """
+        import build123d as b3d
+        import math
+        out_path = Path(output_dir)
+        out_path.mkdir(parents=True, exist_ok=True)
+
+        exec_scope = {
+            "b3d": b3d,
+            "build123d": b3d,
+            "math": math,
+            "np": __import__("numpy")
+        }
+
+        exec(python_code, exec_scope)
+
+        cad_part = exec_scope.get("result_part") or exec_scope.get("part") or exec_scope.get("solid")
+        if cad_part is None:
+            # Check BuildPart context
+            for val in exec_scope.values():
+                if isinstance(val, (b3d.Part, b3d.Solid, b3d.Compound)):
+                    cad_part = val
+                    break
+
+        if cad_part is None:
+            return json.dumps({"status": "error", "error": "Script must assign a build123d Part, Solid, or Compound to 'result_part' or 'part'."})
+
+        step_file = out_path / f"{part_name}.step"
+        stl_file = out_path / f"{part_name}.stl"
+        b3d.export_step(cad_part, str(step_file))
+        b3d.export_stl(cad_part, str(stl_file), tolerance=0.001, angular_tolerance=0.1)
+
+        audit = FallbackMeshEngine.audit_stl(stl_file)
+
+        return json.dumps({
+            "status": "success",
+            "part_name": part_name,
+            "step_path": str(step_file),
+            "stl_path": str(stl_file),
+            "is_watertight": audit.is_watertight,
+            "non_manifold_edges": audit.non_manifold_edges,
+            "viewport_url": "http://127.0.0.1:8000"
+        }, indent=2)
 
     @mcp.tool()
     def compile_cad_plan(plan_json: str, output_dir: str = "./output/mcp") -> str:
