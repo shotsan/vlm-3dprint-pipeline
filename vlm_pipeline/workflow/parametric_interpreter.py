@@ -25,7 +25,8 @@ class DeterministicParametricInterpreter:
     def process_prompt(
         cls,
         prompt: str,
-        current_plan: Optional[Any] = None
+        current_plan: Optional[Any] = None,
+        mode: str = "generative"
     ) -> Tuple[Any, str]:
         """Processes a prompt. If current_plan exists and user isn't asking for a new part,
         iteratively updates it. Otherwise synthesizes a new plan.
@@ -45,9 +46,9 @@ class DeterministicParametricInterpreter:
         explicit_new = any(w in text for w in ["new", "create", "design", "make", "build", "switch", "reset", "generate"])
 
         if current_plan is None or is_type_change or (explicit_new and detected_new_type):
-            return cls._synthesize_new_plan(text, detected_new_type or "mounting_plate")
+            return cls._synthesize_new_plan(text, detected_new_type or "mounting_plate", mode=mode)
         else:
-            return cls._iterate_existing_plan(text, current_plan)
+            return cls._iterate_existing_plan(text, current_plan, mode=mode)
 
     @classmethod
     def _detect_part_type(cls, text: str) -> Optional[str]:
@@ -190,8 +191,8 @@ class DeterministicParametricInterpreter:
         return None
 
     @classmethod
-    def _synthesize_new_plan(cls, text: str, part_type: str) -> Tuple[Any, str]:
-        """Synthesizes a brand new AssemblyPlan or GenerativeCADPlan according to the requested archetype."""
+    def _synthesize_new_plan(cls, text: str, part_type: str, mode: str = "generative") -> Tuple[Any, str]:
+        """Synthesizes a brand new AssemblyPlan or GenerativeCADPlan according to the requested archetype and mode."""
         dims = cls._extract_dimensions(text)
         screw_size = cls._extract_screw_size(text) or "M3-0.5"
         bearing_spec = cls._extract_bearing_spec(text) or "608"
@@ -285,9 +286,32 @@ class DeterministicParametricInterpreter:
             return plan, reply
 
         # -------------------------------------------------------------
-        # 0D. ANATOMICAL STANDING DOG (23 Components)
+        # 0D. ANATOMICAL STANDING DOG (Freeform Organic vs Mechanical Assembly)
         # -------------------------------------------------------------
         elif part_type == "standing_dog":
+            if mode != "assembly":
+                height = dims.get("height", dims.get("dim1", 75.0))
+                has_base = (mode == "hybrid") or not ("no base" in text or "without base" in text)
+                plan = GenerativeCADPlan(
+                    part_name=f"organic_dog_{int(height)}mm",
+                    description=f"Continuous B-spline lofted organic canine sculpture ({height}mm height)",
+                    target_material="PLA",
+                    features=[
+                        GenerativeFeature(
+                            feature_id="dog_body",
+                            operation="ORGANIC_SHAPE",
+                            boolean="BASE",
+                            organic_type="organic_dog",
+                            organic_parameters={
+                                "height_mm": height,
+                                "has_base": has_base
+                            }
+                        )
+                    ]
+                )
+                reply = f"Synthesized **{plan.part_name}**: Freeform continuous B-spline lofted canine sculpture ({height}mm) featuring smooth anatomical spine lofts, contoured haunches, and seamless organic transitions."
+                return plan, reply
+
             plan = AssemblyPlan(
                 part_name="standing_dog_figurine",
                 description="Anatomical standing dog sculpture with organic torso, fused haunches, and contoured paws",
@@ -1135,12 +1159,21 @@ class DeterministicParametricInterpreter:
             return plan, reply
 
     @classmethod
-    def _iterate_existing_plan(cls, text: str, plan: Any) -> Tuple[Any, str]:
+    def _iterate_existing_plan(cls, text: str, plan: Any, mode: str = "generative") -> Tuple[Any, str]:
         """Performs surgical parametric updates on the existing plan."""
         dims = cls._extract_dimensions(text)
         screw_size = cls._extract_screw_size(text)
         bearing_spec = cls._extract_bearing_spec(text)
         changes = []
+
+        # If user explicitly switched CAD mode (e.g. from assembly to generative), transition cleanly
+        is_plan_generative = hasattr(plan, "features")
+        if mode in ["generative", "hybrid"] and not is_plan_generative:
+            part_t = "standing_dog" if "dog" in getattr(plan, "part_name", "") else "organic_bird"
+            return cls._synthesize_new_plan(text, part_t, mode=mode)
+        elif mode == "assembly" and is_plan_generative:
+            part_t = "standing_dog" if "dog" in getattr(plan, "part_name", "") else "mounting_plate"
+            return cls._synthesize_new_plan(text, part_t, mode=mode)
 
         # Handle GenerativeCADPlan (Continuous Features & Organic Shapes)
         if hasattr(plan, "features"):

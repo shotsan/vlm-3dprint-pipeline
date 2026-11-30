@@ -61,14 +61,45 @@ class DeterministicTaskFlow:
     def step1_extract_assembly_plan(
         self,
         image_path: Path,
-        user_guidance: str = ""
-    ) -> AssemblyPlan:
-        """State 1: Constrained slot-filling into strictly-typed AssemblyPlan."""
-        sys_prompt = SLOT_FILLING_SYSTEM_PROMPT.format(
-            catalog_summary=self._format_catalog_summary(user_guidance)
-        )
+        user_guidance: str = "",
+        mode: str = "generative"
+    ) -> Any:
+        """State 1: Constrained slot-filling into AssemblyPlan or GenerativeCADPlan."""
+        if mode in ["generative", "hybrid"]:
+            sys_prompt = """You are a CAD Systems Architect specializing in Freeform Organic CAD and Continuous B-Spline lofts.
+You construct smooth, continuous boundary representations (B-Rep) for organic forms (figurines, botanical shapes, animals, ergonomic handles).
+RULES:
+1. Target Printer: Bambu Lab P1S (Build volume: 256x256x256 mm).
+2. For organic animal or botanical forms, use operation: "ORGANIC_SHAPE" with organic_type ("organic_dog", "rose_flower", "bird_figurine", "revolved_vessel") or continuous multi-section lofts.
+3. Return ONLY valid JSON matching the GenerativeCADPlan schema. Zero conversational text outside JSON.
+"""
+            user_prompt = f"""Generate the freeform organic CAD plan for this request.
+User Guidance / Critical Dimensions: {user_guidance}
 
-        user_prompt = f"""Extract the assembly plan from this image.
+Return a valid JSON object matching:
+{{
+  "part_name": "organic_dog_sculpture",
+  "description": "Continuous B-spline lofted canine sculpture",
+  "target_material": "PLA",
+  "features": [
+    {{
+      "feature_id": "dog_body",
+      "operation": "ORGANIC_SHAPE",
+      "boolean": "BASE",
+      "organic_type": "organic_dog",
+      "organic_parameters": {{
+        "height_mm": 75.0,
+        "has_base": true
+      }}
+    }}
+  ]
+}}
+"""
+        else:
+            sys_prompt = SLOT_FILLING_SYSTEM_PROMPT.format(
+                catalog_summary=self._format_catalog_summary(user_guidance)
+            )
+            user_prompt = f"""Extract the assembly plan from this image.
 User Guidance / Critical Dimensions: {user_guidance}
 
 Return a valid JSON object matching:
@@ -119,7 +150,10 @@ Return a valid JSON object matching:
         else:
             raise ValueError(f"Failed to extract JSON from slot-filler: {text[:200]}")
 
-        # Pydantic validates parameter bounds against COMPONENT_CATALOG automatically
+        # Pydantic validates parameter bounds against COMPONENT_CATALOG or GenerativeFeature schema
+        if "features" in data:
+            from vlm_pipeline.workflow.schema import GenerativeCADPlan
+            return GenerativeCADPlan(**data)
         return AssemblyPlan(**data)
 
     def run_flow(

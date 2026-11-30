@@ -1049,6 +1049,127 @@ class GenerativeCADBuilder:
         # Combine all organic components into a unified B-Rep compound
         return b3d.Compound(children=parts)
 
+    @staticmethod
+    def build_organic_dog(
+        height_mm: float = 75.0,
+        has_base: bool = True
+    ) -> b3d.Part:
+        """Constructs an organic, continuous-loft canine sculpture with natural spine curvature."""
+        scale = max(0.3, height_mm / 75.0)
+        parts = []
+
+        # 1. Continuous Spine, Ribcage & Brisket Loft
+        with b3d.BuildPart() as torso:
+            with b3d.BuildSketch(b3d.Plane.YZ.offset(-30.0 * scale)):
+                b3d.Ellipse(x_radius=11.0 * scale, y_radius=12.5 * scale)
+            with b3d.BuildSketch(b3d.Plane.YZ.offset(-15.0 * scale)):
+                b3d.Ellipse(x_radius=9.5 * scale, y_radius=11.0 * scale)
+            with b3d.BuildSketch(b3d.Plane.YZ.offset(2.0 * scale)):
+                b3d.Ellipse(x_radius=12.5 * scale, y_radius=14.5 * scale)
+            with b3d.BuildSketch(b3d.Plane.YZ.offset(18.0 * scale)):
+                b3d.Ellipse(x_radius=13.5 * scale, y_radius=16.0 * scale)
+            with b3d.BuildSketch(b3d.Plane.YZ.offset(26.0 * scale)):
+                b3d.Ellipse(x_radius=11.0 * scale, y_radius=13.0 * scale)
+            b3d.loft()
+        parts.append(torso.part.translate((0, 0, 36.0 * scale)))
+
+        # 2. Continuous Neck, Head & Muzzle Loft
+        with b3d.BuildPart() as head_neck:
+            with b3d.BuildSketch(b3d.Plane.XY.offset(36.0 * scale)):
+                b3d.Ellipse(x_radius=11.0 * scale, y_radius=10.0 * scale)
+            with b3d.BuildSketch(b3d.Plane.XY.offset(48.0 * scale)):
+                b3d.Ellipse(x_radius=9.5 * scale, y_radius=8.5 * scale)
+            with b3d.BuildSketch(b3d.Plane.XY.offset(58.0 * scale)):
+                b3d.Circle(radius=10.5 * scale)
+            b3d.loft()
+        parts.append(head_neck.part.translate((22.0 * scale, 0, 0)))
+
+        # Muzzle / Snout Loft forward from cranium
+        with b3d.BuildPart() as snout:
+            with b3d.BuildSketch(b3d.Plane.YZ.offset(28.0 * scale)):
+                b3d.RectangleRounded(10.0 * scale, 9.0 * scale, 2.5 * scale)
+            with b3d.BuildSketch(b3d.Plane.YZ.offset(38.0 * scale)):
+                b3d.RectangleRounded(7.5 * scale, 7.0 * scale, 2.0 * scale)
+            with b3d.BuildSketch(b3d.Plane.YZ.offset(45.0 * scale)):
+                b3d.RectangleRounded(5.0 * scale, 4.5 * scale, 1.5 * scale)
+            b3d.loft()
+        parts.append(snout.part.translate((0, 0, 54.0 * scale)))
+
+        # Nose button
+        with b3d.BuildPart() as nose:
+            with b3d.Locations((45.5 * scale, 0, 54.0 * scale)):
+                b3d.Sphere(radius=2.4 * scale)
+        parts.append(nose.part)
+
+        # 3. Flapped / Perked Ears
+        for side in [1.0, -1.0]:
+            with b3d.BuildPart() as ear:
+                with b3d.BuildSketch(b3d.Plane.XY.offset(60.0 * scale)):
+                    b3d.Ellipse(x_radius=3.5 * scale, y_radius=5.5 * scale)
+                with b3d.BuildSketch(b3d.Plane.XY.offset(49.0 * scale)):
+                    b3d.Ellipse(x_radius=2.5 * scale, y_radius=3.5 * scale)
+                b3d.loft()
+            ear_rot = ear.part.rotate(b3d.Axis.X, side * 18.0).translate((24.0 * scale, side * 9.5 * scale, 0))
+            parts.append(ear_rot)
+
+        # 4. Front Legs (Shoulder taper down to paw)
+        for side in [1.0, -1.0]:
+            y_pos = side * 10.0 * scale
+            with b3d.BuildPart() as fleg:
+                with b3d.BuildSketch(b3d.Plane.XY.offset(36.0 * scale)):
+                    b3d.Ellipse(x_radius=7.5 * scale, y_radius=6.5 * scale)
+                with b3d.BuildSketch(b3d.Plane.XY.offset(18.0 * scale)):
+                    b3d.Circle(radius=5.0 * scale)
+                with b3d.BuildSketch(b3d.Plane.XY.offset(5.0 * scale)):
+                    b3d.Circle(radius=4.2 * scale)
+                b3d.loft()
+            parts.append(fleg.part.translate((16.0 * scale, y_pos, 0)))
+
+            with b3d.BuildPart() as fpaw:
+                with b3d.BuildSketch(b3d.Plane.XY.offset(4.0 * scale)):
+                    b3d.Ellipse(x_radius=7.5 * scale, y_radius=6.0 * scale)
+                b3d.extrude(amount=4.0 * scale)
+            parts.append(fpaw.part.translate((18.0 * scale, y_pos, 0)))
+
+        # 5. Rear Muscular Haunches & Legs
+        for side in [1.0, -1.0]:
+            y_pos = side * 9.5 * scale
+            with b3d.BuildPart() as rleg:
+                with b3d.BuildSketch(b3d.Plane.XY.offset(35.0 * scale)):
+                    b3d.Ellipse(x_radius=9.0 * scale, y_radius=7.5 * scale)
+                with b3d.BuildSketch(b3d.Plane.XY.offset(20.0 * scale)):
+                    b3d.Circle(radius=6.0 * scale)
+                with b3d.BuildSketch(b3d.Plane.XY.offset(5.0 * scale)):
+                    b3d.Circle(radius=4.5 * scale)
+                b3d.loft()
+            parts.append(rleg.part.translate((-24.0 * scale, y_pos, 0)))
+
+            with b3d.BuildPart() as rpaw:
+                with b3d.BuildSketch(b3d.Plane.XY.offset(4.0 * scale)):
+                    b3d.Ellipse(x_radius=7.5 * scale, y_radius=5.8 * scale)
+                b3d.extrude(amount=4.0 * scale)
+            parts.append(rpaw.part.translate((-21.0 * scale, y_pos, 0)))
+
+        # 6. Tail
+        with b3d.BuildPart() as tail:
+            with b3d.BuildSketch(b3d.Plane.XY.offset(35.0 * scale)):
+                b3d.Circle(radius=3.8 * scale)
+            with b3d.BuildSketch(b3d.Plane.XY.offset(52.0 * scale)):
+                b3d.Circle(radius=1.8 * scale)
+            b3d.loft()
+        tail_rot = tail.part.rotate(b3d.Axis.Y, 32.0).translate((-32.0 * scale, 0, 5.0 * scale))
+        parts.append(tail_rot)
+
+        # 7. Bed-adhesion Plinth
+        if has_base:
+            with b3d.BuildPart() as plinth:
+                with b3d.BuildSketch(b3d.Plane.XY):
+                    b3d.RectangleRounded(96.0 * scale, 48.0 * scale, 12.0 * scale)
+                b3d.extrude(amount=4.0 * scale)
+            parts.append(plinth.part)
+
+        return b3d.Compound(children=parts)
+
     @classmethod
     def build_generative_plan(cls, plan) -> b3d.Part:
         """Compiles a GenerativeCADPlan into a unified OpenCASCADE B-Rep solid."""
@@ -1073,6 +1194,11 @@ class GenerativeCADBuilder:
                         max_radius=params.get("max_radius", 30.0),
                         neck_radius=params.get("neck_radius", 12.0),
                         wall_thickness=params.get("wall_thickness", 2.4)
+                    )
+                elif otype in ["organic_dog", "standing_dog", "dog_figurine", "dog"]:
+                    feat_part = cls.build_organic_dog(
+                        height_mm=params.get("height_mm", 75.0),
+                        has_base=params.get("has_base", True)
                     )
                 else:  # default bird figurine
                     feat_part = cls.build_organic_bird(

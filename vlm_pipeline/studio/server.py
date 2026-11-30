@@ -144,13 +144,14 @@ async def reset_session():
     return {"status": "success", "message": "Session reset. Ready for new component design."}
 
 
-ITERATION_SYSTEM_PROMPT = """You are a senior CAD systems engineer modifying an existing mechanical AssemblyPlan.
-You receive the user's natural language request (and optional visual input) and the current AssemblyPlan JSON.
+ITERATION_SYSTEM_PROMPT = """You are a senior CAD systems engineer modifying an existing CAD design AST.
+You receive the user's natural language request (and optional visual input) and the current CAD design JSON.
 
 RULES:
-1. Make surgical modifications to the component parameters or add/remove building blocks as requested.
-2. Maintain all physical invariants: minimum wall thickness >= 1.2mm, ISO clearances, Bambu P1S envelope.
-3. Return ONLY the complete updated AssemblyPlan JSON. No conversational text outside the JSON.
+1. Make surgical modifications to the features or component parameters as requested.
+2. If the user requested Freeform Organic mode, output a GenerativeCADPlan with continuous B-spline lofts and organic shapes. If Precision Mechanical, output an AssemblyPlan.
+3. Maintain all physical invariants: minimum wall thickness >= 1.2mm, ISO clearances, Bambu P1S envelope.
+4. Return ONLY the complete updated CAD Plan JSON (matching GenerativeCADPlan or AssemblyPlan). No conversational text outside the JSON.
 """
 
 
@@ -182,7 +183,7 @@ async def upload_image(file: UploadFile = File(...)):
 
 class ChatRequest(BaseModel):
     message: str
-    mode: str = "deterministic"  # "deterministic" or "generative"
+    mode: str = "generative"  # "generative" (freeform), "assembly" (precision CSG), "hybrid", "deterministic"
     slice: bool = False  # Only slice when explicitly requested
 
 
@@ -211,14 +212,34 @@ async def chat_iterate(req: ChatRequest):
 
         from vlm_pipeline.workflow.parametric_interpreter import DeterministicParametricInterpreter
 
+        mode_directive = ""
+        if req.mode == "generative":
+            mode_directive = (
+                "CAD MODELING MODE: FREEFORM ORGANIC. Use continuous B-spline lofts, "
+                "curvature continuity, and smooth organic boundary representations. "
+                "Do NOT use discrete CSG primitive clustering."
+            )
+        elif req.mode == "assembly":
+            mode_directive = (
+                "CAD MODELING MODE: PRECISION MECHANICAL. Use discrete calibrated catalog building blocks, "
+                "CSG operations (UNION, DIFFERENCE), fasteners, and mounting plates."
+            )
+        elif req.mode == "hybrid":
+            mode_directive = (
+                "CAD MODELING MODE: STYLIZED / HYBRID. Combine a continuous organic sculpture "
+                "with an integrated precision bed-adhesion plinth/stand."
+            )
+
         if is_offline:
             plan, assistant_reply = DeterministicParametricInterpreter.process_prompt(
                 prompt=user_msg,
-                current_plan=state.assembly_plan
+                current_plan=state.assembly_plan,
+                mode=req.mode
             )
             state.assembly_plan = plan
         else:
             # Genuine AI Agent Execution (Antigravity CLI or Cloud VLM)
+            user_msg_with_mode = f"{user_msg}\n\n[USER SELECTED MODELING MODE: {req.mode.upper()}]\n{mode_directive}"
             if state.assembly_plan is None:
                 if not state.image_path:
                     sample_img = SESSION_DIR / "sample.png"
@@ -227,14 +248,17 @@ async def chat_iterate(req: ChatRequest):
                     state.image_path = sample_img
 
                 flow = DeterministicTaskFlow(vlm_client=vlm_client)
-                plan = flow.step1_extract_assembly_plan(state.image_path, user_guidance=user_msg)
+                plan = flow.step1_extract_assembly_plan(state.image_path, user_guidance=user_msg_with_mode, mode=req.mode)
                 state.assembly_plan = plan
-                assistant_reply = f"Generated mechanical assembly via **{vlm_client.provider.upper()}**: **{plan.part_name}** ({len(plan.components)} components)."
+                comp_count = len(plan.features) if hasattr(plan, "features") else len(plan.components)
+                assistant_reply = f"Generated {req.mode.upper()} CAD via **{vlm_client.provider.upper()}**: **{plan.part_name}** ({comp_count} features)."
             else:
-                iteration_prompt = f"""Update the existing AssemblyPlan based on user request:
+                iteration_prompt = f"""Update the existing CAD design based on user request:
 User Feedback: "{user_msg}"
+Active Modeling Mode: {req.mode.upper()}
+Directive: {mode_directive}
 
-Current AssemblyPlan:
+Current Design AST:
 {state.assembly_plan.model_dump_json(indent=2)}
 """
                 img_paths = [state.image_path] if state.image_path and state.image_path.exists() else []
@@ -253,7 +277,11 @@ Current AssemblyPlan:
                 match = re.search(r"\{[\s\S]*\}", cleaned)
                 if match:
                     plan_dict = json.loads(match.group(0))
-                    state.assembly_plan = AssemblyPlan(**plan_dict)
+                    if "features" in plan_dict:
+                        from vlm_pipeline.workflow.schema import GenerativeCADPlan
+                        state.assembly_plan = GenerativeCADPlan(**plan_dict)
+                    else:
+                        state.assembly_plan = AssemblyPlan(**plan_dict)
                     assistant_reply = f"Applied iterative revisions via **{vlm_client.provider.upper()}** to **{state.assembly_plan.part_name}**."
                 else:
                     assistant_reply = "Updated assembly parameters."

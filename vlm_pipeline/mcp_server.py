@@ -32,18 +32,19 @@ def start_mcp_server():
     mcp = FastMCP("Bambu-VLM-Print-Pipeline")
 
     @mcp.tool()
-    def synthesize_cad_model(prompt: str, output_dir: str = "./output/studio_active") -> str:
+    def synthesize_cad_model(prompt: str, mode: str = "generative", output_dir: str = "./output/studio_active") -> str:
         """Synthesizes deterministic CAD geometry from a natural language request.
         
-        Automatically routes between:
-        - 130+ Calibrated Mechanical Standards (gears, bearings, NEMA mounts, fasteners, brackets)
-        - Continuous Generative CAD Engine (B-spline lofts, revolves, sweeps, organic bird/vessel forms)
+        Args:
+            prompt: Design description or dimensions.
+            mode: Modeling mode ('generative' for freeform B-splines, 'assembly' for precision CSG, 'hybrid' for organic on plinth).
+            output_dir: Target output directory (defaults to shared studio session).
         
         Outputs directly to the shared Web Studio active workspace so the 3D viewport updates live.
         Returns paths to the generated B-Rep STEP and watertight 2-manifold STL.
         """
         interpreter = DeterministicParametricInterpreter()
-        plan, explanation = interpreter.process_prompt(prompt)
+        plan, explanation = interpreter.process_prompt(prompt, mode=mode)
 
         out_path = Path(output_dir)
         compiler = AssemblyCompiler()
@@ -69,10 +70,14 @@ def start_mcp_server():
         return json.dumps(result, indent=2)
 
     @mcp.tool()
-    def iterate_cad_model(feedback: str, current_plan_json: Optional[str] = None, output_dir: str = "./output/studio_active") -> str:
+    def iterate_cad_model(feedback: str, mode: str = "generative", current_plan_json: Optional[str] = None, output_dir: str = "./output/studio_active") -> str:
         """Iteratively modifies an existing CAD design based on feedback and updates the 3D viewport.
         
-        Example feedback: 'increase outer petal flare by 15 degrees', 'change screw from M3 to M4', 'increase wall thickness to 3mm'.
+        Args:
+            feedback: Natural language revision request.
+            mode: Modeling mode ('generative' for freeform B-splines, 'assembly' for precision CSG, 'hybrid' for organic on plinth).
+            current_plan_json: Optional previous plan JSON.
+            output_dir: Output workspace directory.
         """
         out_path = Path(output_dir)
         current_plan = None
@@ -88,7 +93,7 @@ def start_mcp_server():
             except Exception:
                 pass
 
-        plan, explanation = DeterministicParametricInterpreter.process_prompt(feedback, current_plan=current_plan)
+        plan, explanation = DeterministicParametricInterpreter.process_prompt(feedback, current_plan=current_plan, mode=mode)
         compiler = AssemblyCompiler()
         artifacts = compiler.compile_to_cad(plan, out_path)
 
