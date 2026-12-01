@@ -25,7 +25,13 @@ class AssemblyCompiler:
         # Check if plan is a GenerativeCADPlan (Continuous Features & Sketches)
         if hasattr(plan, "features"):
             part = GenerativeCADBuilder.build_generative_plan(plan)
-            return IndustrialCADBuilder.export_cad(part, output_dir, plan.part_name)
+            outputs = IndustrialCADBuilder.export_cad(part, output_dir, plan.part_name)
+            mod = getattr(plan, "surface_modifier", None)
+            if mod is not None and getattr(mod, "pattern", "none") != "none":
+                from vlm_pipeline.engine.surface_modifiers import apply_surface_modifier
+                mod_info = apply_surface_modifier(outputs["stl"], mod)
+                print(f"[Compiler] Applied procedural surface modifier: {mod_info}")
+            return outputs
 
         base_comp = plan.components[0]
         params = base_comp.parameters
@@ -402,4 +408,10 @@ class AssemblyCompiler:
                         part = part.fuse(sec_part)
 
         # Export STEP & STL
-        return IndustrialCADBuilder.export_cad(part, output_dir, plan.part_name)
+        outputs = IndustrialCADBuilder.export_cad(part, output_dir, plan.part_name)
+        mod = getattr(plan, "surface_modifier", None)
+        if mod is not None and getattr(mod, "pattern", "none") != "none":
+            from vlm_pipeline.engine.surface_modifiers import apply_surface_modifier
+            mod_info = apply_surface_modifier(outputs["stl"], mod)
+            print(f"[Compiler] Applied procedural surface modifier: {mod_info}")
+        return outputs

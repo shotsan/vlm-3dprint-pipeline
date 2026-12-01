@@ -66,55 +66,51 @@ class DeterministicTaskFlow:
     ) -> Any:
         """State 1: Constrained slot-filling into AssemblyPlan or GenerativeCADPlan."""
         if mode in ["generative", "hybrid"]:
-            sys_prompt = """You are an expert Computational CAD Designer specializing in Freeform Organic B-Rep modeling (OpenCASCADE / build123d).
-You construct smooth, anatomically accurate, watertight 3D sculptures and ergonomic forms using explicit multi-section 3D LOFT, SWEEP, REVOLVE, and EXTRUDE features.
+            sys_prompt = """You are an expert Computational CAD Designer specializing in Freeform B-Rep modeling (OpenCASCADE / build123d).
+You construct smooth, continuous, watertight 3D forms using explicit 3D `LOFT`, `REVOLVE`, `SWEEP`, and `EXTRUDE` features, plus optional procedural `surface_modifier` lattices.
 
 RULES:
 1. Build envelope: 256 x 256 x 256 mm, resting flat on Z = 0.
-2. NEVER use hardcoded macro shortcuts or `ORGANIC_SHAPE`. ALWAYS define EVERY body part / anatomical feature explicitly using `"operation": "LOFT"` (with 4-14 progressive 3D `profiles`), `"REVOLVE"`, `"SWEEP"`, or `"EXTRUDE"`.
-3. Every `LOFT` profile MUST specify explicit 3D coordinates:
+2. NEVER use hardcoded macro shortcuts (`ORGANIC_SHAPE`). Define every distinct geometric sub-volume explicitly using `"operation": "LOFT"` (progressive 3D `profiles`), `"REVOLVE"`, `"SWEEP"`, or `"EXTRUDE"`.
+3. Every `LOFT` profile specifies explicit 3D coordinates:
    - `"origin": [x, y, z]` (mm)
-   - `"normal": [nx, ny, nz]` (loft tangent direction along the spine/limb/curve)
-   - `"x_dir": [xx, xy, xz]` (optional axis orientation for ellipse/rectangle)
+   - `"normal": [nx, ny, nz]` (plane normal / loft tangent vector)
+   - `"x_dir": [xx, xy, xz]` (optional axis orientation vector)
    - `"shape": "ellipse" | "circle" | "rounded_rect" | "spline" | "polygon"`
-   - `"parameters": {"x_radius": ..., "y_radius": ...}` (or `radius`, `width`/`height`)
-4. For paired symmetric parts (left/right legs, ears, wings, arms), set `"mirror_y": true` and place stations on `y > 0` — the compiler mirrors across XZ automatically.
-5. SEAMLESS JUNCTIONS (CRITICAL): Every limb, neck, ear, or tail MUST seat deeply and smoothly INSIDE its parent body's curved circumference — taper its top/root station inward (`y_center + radius < parent_surface_y`) so NO flat cap or shelf ever protrudes outside the torso or head!
-6. Round off nose/tail/torso tips using small closing stations (`radius ~ 1.0-1.5mm`) so ends look sculpted rather than flat-cut.
-7. Return ONLY valid JSON matching the GenerativeCADPlan schema. Zero markdown prose outside JSON.
+   - `"parameters": {...}` (`x_radius`/`y_radius`, `radius`, or `width`/`height`)
+4. Set `"mirror_y": true` on any paired symmetric feature placed on `y > 0` to mirror across XZ automatically.
+5. SEAMLESS JUNCTIONS: Every attached sub-feature must seat cleanly inside its parent volume's curved boundary so no flat cap or shelf protrudes outside the parent surface.
+6. PROCEDURAL SURFACE SKIN / LATTICE: If the user asks for Voronoi skin, cellular perforations, gyroid, Schwarz-P, or diamond lattice, set top-level `"surface_modifier"` instead of manually adding dozens of cutout features:
+   `"surface_modifier": {"pattern": "voronoi" | "gyroid" | "schwarz_p" | "diamond" | "none", "cell_size_mm": float, "strut_thickness_mm": float (>=1.2), "shell_thickness_mm": float, "solid_core": bool, "preserve_base_mm": float, "preserve_thin_mm": float}`.
+7. Return ONLY valid JSON matching the GenerativeCADPlan schema. Zero prose outside JSON.
 """
-            user_prompt = f"""Design the complete freeform organic 3D CAD feature tree for this request with explicit 3D loft stations for every part.
+            user_prompt = f"""Design the GenerativeCADPlan JSON for this user request.
 User Request / Guidance: {user_guidance}
 
-Return a valid JSON object matching this GenerativeCADPlan schema:
+Schema structure (use exact field names; populate coordinates/dimensions appropriate to the requested object):
 {{
-  "part_name": "descriptive_snake_case_name",
-  "description": "Brief description of the sculpted geometry",
-  "target_material": "PLA",
+  "part_name": "<snake_case_string>",
+  "description": "<string>",
+  "target_material": "<PLA|PETG|ABS|ASA|TPU>",
   "features": [
     {{
-      "feature_id": "main_body",
-      "operation": "LOFT",
-      "boolean": "BASE",
-      "ruled": false,
-      "mirror_y": false,
+      "feature_id": "<string>",
+      "operation": "<LOFT|REVOLVE|SWEEP|EXTRUDE|PLANE_CUT>",
+      "boolean": "<BASE|UNION|DIFFERENCE|INTERSECT>",
+      "ruled": "<bool>",
+      "mirror_y": "<bool>",
       "profiles": [
-        {{"origin": [-30.0, 0.0, 45.0], "normal": [1.0, 0.0, 0.0], "x_dir": [0.0, 1.0, 0.0], "shape": "ellipse", "parameters": {{"x_radius": 2.0, "y_radius": 2.0}}}},
-        {{"origin": [0.0, 0.0, 45.0], "normal": [1.0, 0.0, 0.0], "x_dir": [0.0, 1.0, 0.0], "shape": "ellipse", "parameters": {{"x_radius": 12.0, "y_radius": 11.0}}}},
-        {{"origin": [30.0, 0.0, 45.0], "normal": [1.0, 0.0, 0.0], "x_dir": [0.0, 1.0, 0.0], "shape": "ellipse", "parameters": {{"x_radius": 2.0, "y_radius": 2.0}}}}
-      ]
-    }},
-    {{
-      "feature_id": "paired_limb",
-      "operation": "LOFT",
-      "boolean": "UNION",
-      "mirror_y": true,
-      "profiles": [
-        {{"origin": [15.0, 4.0, 46.0], "normal": [0.0, 0.0, 1.0], "x_dir": [1.0, 0.0, 0.0], "shape": "ellipse", "parameters": {{"x_radius": 5.0, "y_radius": 4.0}}}},
-        {{"origin": [18.0, 9.0, 2.0], "normal": [0.0, 0.0, 1.0], "x_dir": [1.0, 0.0, 0.0], "shape": "ellipse", "parameters": {{"x_radius": 4.0, "y_radius": 3.5}}}}
+        {{
+          "origin": ["<x_mm>", "<y_mm>", "<z_mm>"],
+          "normal": ["<nx>", "<ny>", "<nz>"],
+          "x_dir": ["<xx>", "<xy>", "<xz>"],
+          "shape": "<ellipse|circle|rounded_rect|spline|polygon>",
+          "parameters": {{"<param>": "<number>"}}
+        }}
       ]
     }}
-  ]
+  ],
+  "surface_modifier": null
 }}
 """
         else:

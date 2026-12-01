@@ -233,14 +233,16 @@ async def get_active_plan():
 
 
 ITERATION_SYSTEM_PROMPT = """You are a senior computational CAD engineer modifying an existing explicit CAD JSON feature tree.
-You receive the user's feedback and the current CAD JSON.
+You receive the user's feedback and the compact current CAD JSON.
 
 RULES:
-1. Make surgical edits directly to the explicit 3D `profiles` (`origin`, `normal`, `x_dir`, `parameters`), `features`, or `components` as requested.
-2. NEVER use hardcoded `ORGANIC_SHAPE` shortcuts. In Freeform Organic / Hybrid mode, EVERY body part MUST be an explicit `LOFT`, `REVOLVE`, `SWEEP`, or `EXTRUDE` feature with explicit 3D profile stations (`origin`, `normal`, `x_dir`, `shape`, `parameters`, and optional `mirror_y: true`).
-3. Ensure seamless, gap-free junctions: every limb, neck, ear, or tail must anchor deeply inside its parent body's curved circumference with no protruding flat caps or shelves.
-4. Maintain printability: minimum wall thickness >= 1.2mm, build volume <= 256x256x256mm, flat bottom at Z = 0.
-5. Return ONLY the complete updated CAD Plan JSON (matching GenerativeCADPlan or AssemblyPlan). Zero conversational text outside JSON.
+1. Make surgical edits directly to the explicit 3D `profiles` (`origin`, `normal`, `x_dir`, `parameters`), `features`, `components`, or `surface_modifier` as requested.
+2. NEVER use hardcoded `ORGANIC_SHAPE` shortcuts. Every body part must be an explicit `LOFT`, `REVOLVE`, `SWEEP`, or `EXTRUDE` feature.
+3. PROCEDURAL SURFACE SKIN / LATTICE: If the user asks for Voronoi skin, cellular lattice, gyroid, Schwarz-P, or diamond surface pattern (or adjusting cell size / strut thickness / solid core / removing surface pattern), use `"surface_modifier"` instead of manually creating cutout features:
+   `{"surface_modifier": {"pattern": "voronoi"|"gyroid"|"schwarz_p"|"diamond"|"none", "cell_size_mm": 9.0, "strut_thickness_mm": 2.5, "shell_thickness_mm": 3.0, "solid_core": false, "preserve_base_mm": 4.5, "preserve_thin_mm": 3.2}}`
+   FAST PATCH RULE: If the user ONLY asks to add/modify/remove a surface_modifier without changing the base shape geometry, return ONLY `{"surface_modifier": {...}}` (do NOT waste time re-emitting unchanged `features`).
+4. Ensure seamless junctions (attached sub-features seated inside parent boundary) and printability (wall thickness >= 1.2mm, build volume <= 256x256x256mm, flat bottom at Z = 0).
+5. Return ONLY valid JSON. Zero conversational text outside JSON.
 """
 
 
@@ -342,13 +344,14 @@ def chat_iterate(req: ChatRequest):
                 comp_count = len(plan.features) if hasattr(plan, "features") else len(plan.components)
                 assistant_reply = f"Generated {req.mode.upper()} CAD via **{vlm_client.provider.upper()}**: **{plan.part_name}** ({comp_count} features)."
             else:
+                compact_ast = state.assembly_plan.model_dump_json(exclude_defaults=True)
                 iteration_prompt = f"""Update the existing CAD design based on user request:
 User Feedback: "{user_msg}"
 Active Modeling Mode: {req.mode.upper()}
 Directive: {mode_directive}
 
-Current Design AST:
-{state.assembly_plan.model_dump_json(indent=2)}
+Current Design AST (compact):
+{compact_ast}
 """
                 img_paths = [state.image_path] if state.image_path and state.image_path.exists() else []
                 raw_output = vlm_client.complete_multimodal(
@@ -369,9 +372,18 @@ Current Design AST:
                     if "features" in plan_dict:
                         from vlm_pipeline.workflow.schema import GenerativeCADPlan
                         state.assembly_plan = GenerativeCADPlan(**plan_dict)
-                    else:
+                        assistant_reply = f"Applied iterative revisions via **{vlm_client.provider.upper()}** to **{state.assembly_plan.part_name}**."
+                    elif "components" in plan_dict:
                         state.assembly_plan = AssemblyPlan(**plan_dict)
-                    assistant_reply = f"Applied iterative revisions via **{vlm_client.provider.upper()}** to **{state.assembly_plan.part_name}**."
+                        assistant_reply = f"Applied iterative revisions via **{vlm_client.provider.upper()}** to **{state.assembly_plan.part_name}**."
+                    elif "surface_modifier" in plan_dict:
+                        from vlm_pipeline.workflow.schema import SurfaceModifier
+                        sm_raw = plan_dict["surface_modifier"]
+                        state.assembly_plan.surface_modifier = SurfaceModifier(**sm_raw) if isinstance(sm_raw, dict) else None
+                        pat = state.assembly_plan.surface_modifier.pattern if state.assembly_plan.surface_modifier else "none"
+                        assistant_reply = f"Applied **{pat.upper()}** procedural surface modifier via **{vlm_client.provider.upper()}** to **{state.assembly_plan.part_name}**."
+                    else:
+                        assistant_reply = "Updated design parameters."
                 else:
                     assistant_reply = "Updated assembly parameters."
 

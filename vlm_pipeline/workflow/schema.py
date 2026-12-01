@@ -68,6 +68,22 @@ class ComponentInstance(BaseModel):
         return self
 
 
+class SurfaceModifier(BaseModel):
+    """Shape-agnostic procedural surface/cellular lattice modifier applied to any compiled solid."""
+    pattern: Literal["none", "voronoi", "gyroid", "schwarz_p", "diamond"] = Field(
+        default="none",
+        description="Procedural surface lattice/skin pattern"
+    )
+    cell_size_mm: float = Field(default=9.0, ge=3.0, le=40.0, description="Average Voronoi cell spacing or lattice period in mm")
+    strut_thickness_mm: float = Field(default=2.5, ge=1.2, le=10.0, description="Printable strut/rib thickness in mm (>= 1.2mm for 0.4mm nozzle)")
+    shell_thickness_mm: float = Field(default=3.0, ge=1.2, le=15.0, description="Hollow shell wall thickness in mm")
+    solid_core: bool = Field(default=False, description="False = open see-through hollow Voronoi/lattice skin; True = embossed pattern over solid core")
+    preserve_base_mm: float = Field(default=4.5, ge=0.0, le=30.0, description="Height from Z=0 kept solid for reliable bed adhesion")
+    preserve_thin_mm: float = Field(default=3.2, ge=0.0, le=15.0, description="Minimum local feature radius kept solid so thin tips never break")
+    resolution: int = Field(default=175, ge=80, le=240, description="Voxel grid resolution along longest axis")
+    seed: int = Field(default=42, description="Deterministic random seed for Voronoi site distribution")
+
+
 class AssemblyPlan(BaseModel):
     """Complete declarative mechanical assembly plan."""
     part_name: str
@@ -76,6 +92,10 @@ class AssemblyPlan(BaseModel):
     components: List[ComponentInstance] = Field(
         min_length=1,
         description="List of component building blocks to assemble"
+    )
+    surface_modifier: Optional[SurfaceModifier] = Field(
+        default=None,
+        description="Optional procedural surface lattice/skin modifier (voronoi, gyroid, schwarz_p, diamond)"
     )
 
     @model_validator(mode="after")
@@ -170,6 +190,10 @@ class GenerativeCADPlan(BaseModel):
     features: List[GenerativeFeature] = Field(
         min_length=1,
         description="Ordered sequence of explicit generative CAD features"
+    )
+    surface_modifier: Optional[SurfaceModifier] = Field(
+        default=None,
+        description="Optional procedural surface lattice/skin modifier (voronoi, gyroid, schwarz_p, diamond)"
     )
 
     @model_validator(mode="after")
