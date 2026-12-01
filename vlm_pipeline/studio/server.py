@@ -240,7 +240,7 @@ class ChatRequest(BaseModel):
 
 
 @app.post("/api/chat")
-async def chat_iterate(req: ChatRequest):
+def chat_iterate(req: ChatRequest):
     """Processes multimodal chat prompt, updates CAD plan, and compiles 3D geometry."""
     try:
         user_msg = req.message.strip()
@@ -461,7 +461,7 @@ async def update_print_settings(new_settings: PrintSettings):
 
 
 @app.post("/api/slice")
-async def trigger_slice():
+def trigger_slice():
     """Explicit on-demand slicing endpoint using active PrintSettings & official flattened Bambu profiles."""
     if not state.stl_path or not state.stl_path.exists():
         raise HTTPException(status_code=400, detail="No 3D model loaded to slice. Please generate a model first.")
@@ -1045,4 +1045,4 @@ def start_studio_server(port: int = 8000):
     t.daemon = True
     t.start()
 
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=3600)

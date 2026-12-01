@@ -135,7 +135,7 @@ class HeadlessSlicer:
         ]
 
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+            proc = subprocess.run(cmd, capture_output=True, text=True)
             stdout = (proc.stdout or "") + "\n" + (proc.stderr or "")
 
             if proc.returncode != 0 or not output_3mf.exists():

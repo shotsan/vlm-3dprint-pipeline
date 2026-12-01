@@ -206,7 +206,7 @@ class VLMClient:
         for p in image_paths:
             cmd.extend(["--file", str(p.resolve())])
 
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:
             raise RuntimeError(f"Claude Code CLI execution failed (exit {proc.returncode}): {proc.stderr}")
         return proc.stdout.strip()
@@ -225,7 +225,7 @@ class VLMClient:
         strict_guard = (
             "IMPORTANT: DO NOT USE ANY TOOLS, BASH COMMANDS, OR FILE OPERATIONS. "
             "DO NOT ACCESS OR EXPLORE THE WORKSPACE FILESYSTEM. "
-            "DIRECTLY RETURN ONLY THE REQUIRED JSON OBJECT MATCHING THE SCHEMA."
+            "DIRECTLY RETURN ONLY THE REQUIRED OUTPUT."
         )
 
         parts = [strict_guard]
@@ -234,11 +234,10 @@ class VLMClient:
         parts.append(prompt)
         full_prompt = "\n\n".join(parts)
 
-        # Run via agy -p with slash commands disabled for fast pure-LLM batch evaluation
+        # Run via agy -p with slash commands disabled and no artificial timeout
         cmd = [agy_bin, "--disable-slash-commands", "-p", full_prompt]
 
-        # Fast execution without getting trapped in tool loops
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:
             raise RuntimeError(f"Antigravity CLI execution failed (exit {proc.returncode}): {proc.stderr}")
         return proc.stdout.strip()
