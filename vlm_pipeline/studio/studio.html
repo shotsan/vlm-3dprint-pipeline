@@ -775,6 +775,10 @@
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
                 .3MF
             </button>
+            <button class="btn-action-ghost" id="btnOpenBambuStudio" onclick="openExternalApp('bambu-studio')" disabled style="opacity: 0.4;" title="Open sliced .gcode.3mf in Bambu Studio to print via Cloud">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                Bambu Studio
+            </button>
             <button class="btn-action-ghost" id="btnPrintSettings" onclick="openPrintSettingsModal()" title="Configure Bambu Print Settings (Nozzle, Line Width, Tree Supports, Infill, Temps)">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
                 Print Settings
@@ -1037,13 +1041,13 @@
                 </div>
 
                 <div class="ps-section">
-                    <div class="ps-section-title">Desktop Slicer Handoff & .3MF Export</div>
+                    <div class="ps-section-title">Desktop Slicer Handoff & .3MF Export (Recommended for Cloud Mode)</div>
                     <span style="font-size: 11.5px; color: var(--text-secondary);">
-                        Your model is sliced with official Bambu Lab P2S profiles. Open it directly in your installed slicer, hand off to Bambu Connect (if installed), or save the `.gcode.3mf` straight to `~/Downloads`:
+                        Your model is sliced with official Bambu Lab P2S profiles. Open it directly in **Bambu Studio** (signed Cloud printing + Bambu Handy) or OrcaSlicer, or save the `.gcode.3mf` to `~/Downloads`:
                     </span>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button class="btn-print" onclick="openExternalApp('bambu-studio')">Open in Bambu Studio</button>
                         <button class="btn-action-ghost" onclick="openExternalApp('orca')">Open in OrcaSlicer</button>
-                        <button class="btn-action-ghost" onclick="openExternalApp('bambu-connect')">Open in Bambu Connect</button>
                         <button class="btn-action-ghost" onclick="downloadOrSave3mf(true)">Save .gcode.3mf to ~/Downloads</button>
                     </div>
                 </div>
@@ -1492,6 +1496,12 @@
                 dl3mf.style.opacity = hasSliced3mf ? "1" : "0.4";
                 dl3mf.title = hasSliced3mf ? "Save sliced .gcode.3mf to ~/Downloads" : "Slice Model first";
             }
+            const btnBs = document.getElementById("btnOpenBambuStudio");
+            if (btnBs) {
+                btnBs.disabled = !hasSliced3mf;
+                btnBs.style.opacity = hasSliced3mf ? "1" : "0.4";
+                btnBs.title = hasSliced3mf ? "Open sliced .gcode.3mf in Bambu Studio (Cloud Print)" : "Slice Model first";
+            }
 
             const canPrint = hasSliced3mf && printerIsOnline;
             btn.disabled = !canPrint;
@@ -1898,7 +1908,8 @@
                     return;
                 }
                 if (data.status === "launched") {
-                    const label = target === "orca" ? "OrcaSlicer" : "Bambu Connect";
+                    const labels = { "bambu-studio": "Bambu Studio", "orca": "OrcaSlicer", "bambu-connect": "Bambu Connect" };
+                    const label = labels[target] || target;
                     appendBubble("assistant", `🚀 Opened \`${data.filename || data.file_path}\` in **${label}**.`);
                     closePrinterModal();
                 } else {
@@ -2340,8 +2351,9 @@
                     const errText = data.error || data.status || "Unknown error";
                     const fallbackHtml = data.fallback_available
                         ? `<div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">
+                               <button class="btn-print" onclick="openExternalApp('bambu-studio')">Open in Bambu Studio</button>
                                <button class="btn-action-ghost" onclick="openExternalApp('orca')">Open in OrcaSlicer</button>
-                               <button class="btn-action-ghost" onclick="downloadOrSave3mf(true)">Save .gcode.3mf to ~/Downloads</button>
+                               <button class="btn-action-ghost" onclick="downloadOrSave3mf(true)">Save .gcode.3mf</button>
                            </div>`
                         : "";
                     appendBubble("assistant", `⚠️ **Print dispatch failed**: ${errText}${fallbackHtml}`);

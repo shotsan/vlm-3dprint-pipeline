@@ -625,6 +625,41 @@ async def open_external_app(req: OpenExternalRequest):
         except Exception as e:
             return {"status": "error", "target": "bambu-connect", "error": str(e)}
 
+    if req.target == "bambu-studio":
+        # Prefer installed Flatpak Bambu Studio (zero host library mismatch), fall back to binary
+        has_flatpak = False
+        if shutil.which("flatpak"):
+            try:
+                chk = subprocess.run(
+                    ["flatpak", "info", "com.bambulab.BambuStudio"],
+                    capture_output=True, text=True, timeout=5
+                )
+                has_flatpak = chk.returncode == 0
+            except Exception:
+                pass
+
+        if has_flatpak:
+            try:
+                subprocess.Popen(
+                    ["flatpak", "run", "com.bambulab.BambuStudio", abs_path],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                return {"status": "launched", "target": "bambu-studio", "file_path": abs_path, "filename": name}
+            except Exception as e:
+                return {"status": "error", "target": "bambu-studio", "error": str(e)}
+
+        bs_bin = shutil.which("bambu-studio") or str(Path.home() / ".local" / "bin" / "bambu-studio")
+        if Path(bs_bin).is_file():
+            try:
+                subprocess.Popen([bs_bin, abs_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                return {"status": "launched", "target": "bambu-studio", "file_path": abs_path, "filename": name}
+            except Exception as e:
+                return {"status": "error", "target": "bambu-studio", "error": str(e)}
+
+        return {"status": "not_installed", "target": "bambu-studio", "error": "Bambu Studio is not installed."}
+
     if req.target == "orca":
         orca_bin = shutil.which("orca-slicer") or str(Path.home() / ".local" / "bin" / "orca-slicer")
         if not Path(orca_bin).is_file():

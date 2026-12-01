@@ -268,6 +268,11 @@ class BambuCloudClient:
                 timeout=12,
             )
             if not res.ok:
+                if res.status_code == 403 and ("<html" in res.text.lower() or "cloudflare" in res.text.lower()):
+                    return {
+                        "devices": [],
+                        "error": "Bambu Cloud API blocked third-party Python request (Cloudflare HTTP 403). Use 'Open in Bambu Studio' for Cloud printing or switch to Local LAN Mode.",
+                    }
                 return {"devices": [], "error": f"HTTP {res.status_code}: {res.text[:200]}"}
             data = res.json()
             raw_devices = data.get("devices") or []
