@@ -148,7 +148,7 @@ class BambuMQTTClient:
                 "command": "project_file",
                 "param": f"Metadata/plate_{plate_id}.gcode",
                 "subtask_name": filename,
-                "url": f"ftp://{filename}",
+                "url": f"ftp:///{filename}",
                 "bed_type": "textured_plate",
                 "timelapse": False,
                 "bed_levelling": True,

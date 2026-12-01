@@ -1,44 +1,95 @@
-"""FTPS uploader for Bambu Lab P1S/X1/A1 printers in local LAN mode."""
+"""FTPS uploader for Bambu Lab printers (P2S, P1S, X1C, A1, etc.) over local LAN."""
 
 import ftplib
+import socket
 import ssl
 from pathlib import Path
+from typing import Optional
 from vlm_pipeline.config import config
 
 
 class ImplicitFTP_TLS(ftplib.FTP_TLS):
-    """Subclass of FTP_TLS to enforce implicit SSL on port 990 for Bambu printers."""
+    """FTP_TLS subclass supporting implicit TLS on port 990 + TLS session reuse required by Bambu Lab vsftpd."""
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._sock = None
 
-    def connect(self, host="", port=990, timeout=30):
-        self.host = host
-        self.port = port
-        self.timeout = timeout
-        self.sock = socket = self.context.wrap_socket(
-            self.create_connection((self.host, self.port), timeout=self.timeout),
-            server_hostname=self.host
+    @property
+    def sock(self):
+        return self._sock
+
+    @sock.setter
+    def sock(self, value):
+        if value is not None and not isinstance(value, ssl.SSLSocket):
+            value = self.context.wrap_socket(value, server_hostname=self.host)
+        self._sock = value
+
+    def connect(self, host: str = "", port: int = 990, timeout: float = 30, source_address=None):
+        if host != "":
+            self.host = host
+        if port > 0:
+            self.port = port
+        if timeout != -999:
+            self.timeout = timeout
+        if source_address is not None:
+            self.source_address = source_address
+
+        raw_sock = socket.create_connection(
+            (self.host, self.port),
+            self.timeout,
+            source_address=self.source_address
         )
-        self.af = socket.family
-        self.file = socket.makefile('r', encoding=self.encoding)
+        self.af = raw_sock.family
+        self.sock = raw_sock
+        self.file = self.sock.makefile("r", encoding=self.encoding)
         self.welcome = self.getresp()
         return self.welcome
 
+    def ntransfercmd(self, cmd, rest=None):
+        """Reuses control channel TLS session for passive data connections (required by Bambu vsftpd)."""
+        conn, size = ftplib.FTP.ntransfercmd(self, cmd, rest)
+        if self._prot_p:
+            conn = self.context.wrap_socket(
+                conn,
+                server_hostname=self.host,
+                session=self.sock.session
+            )
+        return conn, size
+
+    def storbinary(self, cmd, fp, blocksize=8192, callback=None, rest=None):
+        """Uploads binary file without blocking on TLS unwrap (Bambu vsftpd drops close_notify)."""
+        self.voidcmd("TYPE I")
+        with self.transfercmd(cmd, rest) as conn:
+            while True:
+                buf = fp.read(blocksize)
+                if not buf:
+                    break
+                conn.sendall(buf)
+                if callback:
+                    callback(buf)
+        return self.voidresp()
+
 
 class BambuFTPSClient:
-    """Uploads print files directly to Bambu Lab MicroSD card storage."""
+    """Uploads print files directly to Bambu Lab MicroSD / internal storage via implicit FTPS."""
 
     def __init__(self, ip: str = None, access_code: str = None, port: int = 990):
-        self.ip = ip or config.bambu.ip
-        self.access_code = access_code or config.bambu.access_code
+        self.ip = ip if ip is not None else config.bambu.ip
+        self.access_code = access_code if access_code is not None else config.bambu.access_code
         self.port = port
         self.user = config.bambu.mqtt_user
+        self.last_error: Optional[str] = None
 
     def upload_file(self, local_path: Path, remote_filename: str = None) -> bool:
-        """Uploads a .gcode.3mf file to the printer's SD card root."""
+        """Uploads a .gcode.3mf file to the printer's storage root."""
+        self.last_error = None
         if not remote_filename:
             remote_filename = local_path.name
+
+        if not self.ip or not self.access_code:
+            self.last_error = "Printer IP or LAN Access Code is not configured."
+            return False
 
         context = ssl.create_default_context()
         context.check_hostname = False
@@ -49,12 +100,17 @@ class BambuFTPSClient:
             ftps.connect(host=self.ip, port=self.port, timeout=15)
             ftps.login(user=self.user, passwd=self.access_code)
             ftps.prot_p()  # Enforce data protection (PBSZ 0, PROT P)
+            ftps.set_pasv(True)
 
             with open(local_path, "rb") as f:
                 ftps.storbinary(f"STOR {remote_filename}", f)
 
-            ftps.quit()
+            try:
+                ftps.quit()
+            except Exception:
+                ftps.close()
             return True
         except Exception as e:
+            self.last_error = str(e)
             print(f"[BambuFTPS] Upload failed: {e}")
             return False

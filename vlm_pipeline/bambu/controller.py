@@ -57,9 +57,10 @@ class BambuPrinterController:
 
         upload_ok = self.ftps.upload_file(file_path, remote_filename=filename)
         if not upload_ok:
+            detail = f": {self.ftps.last_error}" if self.ftps.last_error else ""
             return {
                 "success": False,
-                "error": "Failed to upload file to printer via FTPS."
+                "error": f"Failed to upload file to printer via FTPS{detail}"
             }
 
         if auto_start:
