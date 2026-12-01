@@ -123,6 +123,53 @@
             border-color: var(--accent-primary);
             background: rgba(34, 197, 94, 0.08);
         }
+        .modal-card-wide {
+            width: 680px;
+            max-width: 94vw;
+            max-height: 88vh;
+            overflow-y: auto;
+        }
+        .ps-section {
+            background: rgba(255, 255, 255, 0.025);
+            border: 1px solid var(--border-subtle);
+            border-radius: 10px;
+            padding: 12px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .ps-section-title {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #38bdf8;
+        }
+        .ps-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px 14px;
+        }
+        .ps-grid-3 {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 10px 12px;
+        }
+        .ps-check-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12.5px;
+            color: var(--text-primary);
+            cursor: pointer;
+            user-select: none;
+        }
+        .ps-check-row input[type="checkbox"] {
+            accent-color: var(--accent-primary);
+            width: 15px;
+            height: 15px;
+            cursor: pointer;
+        }
 
         .engine-pill {
             background: rgba(56, 189, 248, 0.08);
@@ -682,6 +729,10 @@
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
                 .STEP
             </a>
+            <button class="btn-action-ghost" id="btnPrintSettings" onclick="openPrintSettingsModal()" title="Configure Bambu Print Settings (Nozzle, Line Width, Tree Supports, Infill, Temps)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+                Print Settings
+            </button>
             <button class="btn-action-ghost" id="btnSlice" onclick="triggerSlice()" title="Generate G-code Toolpaths via Slicer CLI">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
                 Slice Model
@@ -718,6 +769,10 @@
                 <div class="hud-stat">
                     <span class="hud-stat-label">Watertight Boundary</span>
                     <span class="hud-stat-value" id="hudManifold" style="color: var(--text-secondary);">--</span>
+                </div>
+                <div class="hud-stat" style="cursor: pointer; border-top: 1px solid var(--border-subtle); padding-top: 6px; margin-top: 4px;" onclick="openPrintSettingsModal()" title="Click to configure print settings">
+                    <span class="hud-stat-label">Print Config</span>
+                    <span class="hud-stat-value" id="hudPrintProfile" style="color: #38bdf8; font-size: 11px;">Loading...</span>
                 </div>
             </div>
 
@@ -875,6 +930,240 @@
         </div>
     </div>
 
+    <!-- Bambu Lab Print Settings Modal (100% Configurable — Zero Hardcoded Defaults) -->
+    <div class="modal-overlay" id="printSettingsModal" onclick="if(event.target===this)closePrintSettingsModal()">
+        <div class="modal-card modal-card-wide">
+            <div class="modal-header">
+                <div class="modal-title">Bambu Lab Slicer & Print Settings</div>
+                <button class="modal-close" onclick="closePrintSettingsModal()">✕</button>
+            </div>
+
+            <!-- 1. Printer & Hardware -->
+            <div class="ps-section">
+                <div class="ps-section-title">1. Printer, Nozzle & Build Plate</div>
+                <div class="ps-grid-3">
+                    <div class="form-group">
+                        <label class="form-label">Printer Profile</label>
+                        <select class="form-select" id="psPrinterModel"></select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Nozzle Diameter (mm)</label>
+                        <select class="form-select" id="psNozzleDiameter" onchange="onNozzlePresetChange()">
+                            <option value="0.2">0.2 mm (Ultra Fine)</option>
+                            <option value="0.4">0.4 mm (Standard)</option>
+                            <option value="0.6">0.6 mm (High Flow)</option>
+                            <option value="0.8">0.8 mm (Draft / Heavy)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Build Plate</label>
+                        <select class="form-select" id="psBedType">
+                            <option value="Textured PEI Plate">Textured PEI Plate</option>
+                            <option value="Smooth PEI Plate / High Temp Plate">Smooth PEI / High Temp</option>
+                            <option value="Engineering Plate">Engineering Plate</option>
+                            <option value="Cool Plate">Cool Plate</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. Quality & Line Widths -->
+            <div class="ps-section">
+                <div class="ps-section-title">2. Layer Height & Line Widths (mm)</div>
+                <div class="ps-grid-3">
+                    <div class="form-group">
+                        <label class="form-label">Layer Height (mm)</label>
+                        <input type="number" step="0.02" min="0.06" max="0.56" class="form-input" id="psLayerHeight">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">First Layer Height (mm)</label>
+                        <input type="number" step="0.02" min="0.08" max="0.56" class="form-input" id="psInitialLayerHeight">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Seam Position</label>
+                        <select class="form-select" id="psSeamPosition">
+                            <option value="aligned">Aligned</option>
+                            <option value="nearest">Nearest</option>
+                            <option value="back">Back</option>
+                            <option value="random">Random</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="ps-grid">
+                    <div class="form-group">
+                        <label class="form-label">Default Line Width (mm)</label>
+                        <input type="number" step="0.01" min="0.18" max="1.20" class="form-input" id="psLineWidth">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Outer Wall Line Width (mm)</label>
+                        <input type="number" step="0.01" min="0.18" max="1.20" class="form-input" id="psOuterWallWidth">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Inner Wall Line Width (mm)</label>
+                        <input type="number" step="0.01" min="0.18" max="1.20" class="form-input" id="psInnerWallWidth">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">First Layer Line Width (mm)</label>
+                        <input type="number" step="0.01" min="0.18" max="1.20" class="form-input" id="psFirstLayerWidth">
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. Strength & Infill -->
+            <div class="ps-section">
+                <div class="ps-section-title">3. Strength & Infill</div>
+                <div class="ps-grid-3">
+                    <div class="form-group">
+                        <label class="form-label">Wall Loops</label>
+                        <input type="number" step="1" min="1" max="10" class="form-input" id="psWallLoops">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Top Shell Layers</label>
+                        <input type="number" step="1" min="1" max="15" class="form-input" id="psTopShellLayers">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Bottom Shell Layers</label>
+                        <input type="number" step="1" min="1" max="15" class="form-input" id="psBottomShellLayers">
+                    </div>
+                </div>
+                <div class="ps-grid">
+                    <div class="form-group">
+                        <label class="form-label">Sparse Infill Density (%)</label>
+                        <input type="number" step="5" min="0" max="100" class="form-input" id="psInfillDensity">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Infill Pattern</label>
+                        <select class="form-select" id="psInfillPattern">
+                            <option value="gyroid">Gyroid</option>
+                            <option value="crosshatch">Crosshatch</option>
+                            <option value="grid">Grid</option>
+                            <option value="cubic">Cubic</option>
+                            <option value="triangles">Triangles</option>
+                            <option value="rectilinear">Rectilinear</option>
+                            <option value="honeycomb">Honeycomb</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4. Supports (Tree / Normal) -->
+            <div class="ps-section">
+                <div class="ps-section-title">4. Supports (Tree & Normal)</div>
+                <div style="display: flex; gap: 20px; flex-wrap: wrap;">
+                    <label class="ps-check-row">
+                        <input type="checkbox" id="psEnableSupport">
+                        Enable Supports
+                    </label>
+                    <label class="ps-check-row">
+                        <input type="checkbox" id="psSupportBuildPlateOnly">
+                        On Build Plate Only
+                    </label>
+                </div>
+                <div class="ps-grid">
+                    <div class="form-group">
+                        <label class="form-label">Support Type</label>
+                        <select class="form-select" id="psSupportType">
+                            <option value="tree(auto)">Tree (Auto)</option>
+                            <option value="normal(auto)">Normal (Auto)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Support Style</label>
+                        <select class="form-select" id="psSupportStyle">
+                            <option value="tree_slim">Tree Slim</option>
+                            <option value="tree_organic">Tree Organic</option>
+                            <option value="tree_strong">Tree Strong</option>
+                            <option value="tree_hybrid">Tree Hybrid</option>
+                            <option value="default">Default</option>
+                            <option value="snug">Snug</option>
+                            <option value="grid">Grid</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Threshold Angle (°)</label>
+                        <input type="number" step="1" min="5" max="75" class="form-input" id="psSupportAngle">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Top Z Distance (mm)</label>
+                        <input type="number" step="0.02" min="0.05" max="0.50" class="form-input" id="psSupportTopZ">
+                    </div>
+                </div>
+            </div>
+
+            <!-- 5. Filament, Temps & Bed Adhesion -->
+            <div class="ps-section">
+                <div class="ps-section-title">5. Filament, Temperatures & Brim</div>
+                <div class="ps-grid-3">
+                    <div class="form-group">
+                        <label class="form-label">Filament Type</label>
+                        <select class="form-select" id="psFilamentType" onchange="onFilamentPresetChange()">
+                            <option value="PLA">Bambu PLA</option>
+                            <option value="PETG">Bambu PETG</option>
+                            <option value="ABS">Bambu ABS</option>
+                            <option value="ASA">Bambu ASA</option>
+                            <option value="TPU">Bambu TPU 95A</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Brim Type</label>
+                        <select class="form-select" id="psBrimType">
+                            <option value="auto_brim">Auto Brim</option>
+                            <option value="no_brim">No Brim</option>
+                            <option value="outer_only">Outer Brim Only</option>
+                            <option value="outer_and_inner">Outer & Inner Brim</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Brim Width (mm)</label>
+                        <input type="number" step="0.5" min="0" max="20" class="form-input" id="psBrimWidth">
+                    </div>
+                </div>
+                <div class="ps-grid">
+                    <div class="form-group">
+                        <label class="form-label">Nozzle Temp (°C)</label>
+                        <input type="number" step="5" min="170" max="320" class="form-input" id="psNozzleTemp">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">First Layer Nozzle Temp (°C)</label>
+                        <input type="number" step="5" min="170" max="320" class="form-input" id="psNozzleTempFirst">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Bed Temp (°C)</label>
+                        <input type="number" step="5" min="0" max="120" class="form-input" id="psBedTemp">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">First Layer Bed Temp (°C)</label>
+                        <input type="number" step="5" min="0" max="120" class="form-input" id="psBedTempFirst">
+                    </div>
+                </div>
+            </div>
+
+            <!-- 6. Bambu MQTT Dispatch Calibration -->
+            <div class="ps-section">
+                <div class="ps-section-title">6. Bambu Printer Dispatch & Calibration (MQTT)</div>
+                <div style="display: flex; gap: 18px; flex-wrap: wrap;">
+                    <label class="ps-check-row"><input type="checkbox" id="psBedLevelling"> Auto Bed Leveling</label>
+                    <label class="ps-check-row"><input type="checkbox" id="psFlowCali"> Flow Dynamics Calibration</label>
+                    <label class="ps-check-row"><input type="checkbox" id="psVibrationCali"> Vibration Calibration</label>
+                    <label class="ps-check-row"><input type="checkbox" id="psTimelapse"> Timelapse</label>
+                </div>
+                <div class="ps-grid" style="align-items: center;">
+                    <label class="ps-check-row"><input type="checkbox" id="psUseAms"> Use AMS (Multi-Slot)</label>
+                    <div class="form-group">
+                        <label class="form-label">AMS Slot (0 = Slot 1)</label>
+                        <input type="number" step="1" min="0" max="15" class="form-input" id="psAmsSlot">
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button class="btn-action-ghost" onclick="closePrintSettingsModal()">Cancel</button>
+                <button class="btn-action-ghost" onclick="savePrintSettings(false)">Save Settings</button>
+                <button class="btn-print" onclick="savePrintSettings(true)">Save & Slice Now</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         let currentMode = 'shaded';
         let loadedMesh = null;
@@ -884,6 +1173,177 @@
         let printerIsOnline = false;
         let hasSliced3mf = false;
         let slicerAvailable = false;
+        let activePrintSettings = null;
+        let filamentPresetsMap = {};
+        let nozzlePresetsMap = {};
+
+        function renderHudPrintProfile(ps) {
+            const el = document.getElementById("hudPrintProfile");
+            if (!el || !ps) return;
+            const sup = ps.enable_support
+                ? (ps.support_type === "tree(auto)" ? ps.support_style.replace("_", " ") : "normal sup")
+                : "no sup";
+            el.innerText = `${Number(ps.layer_height).toFixed(2)}mm • ${Number(ps.line_width).toFixed(2)}mm LW • ${sup} • ${ps.sparse_infill_density}% ${ps.sparse_infill_pattern} • ${ps.filament_type}`;
+        }
+
+        async function loadPrintSettings() {
+            try {
+                const res = await fetch("/api/print-settings");
+                const data = await res.json();
+                activePrintSettings = data.settings;
+                filamentPresetsMap = data.filament_presets || {};
+                nozzlePresetsMap = data.nozzle_presets || {};
+
+                const printerSel = document.getElementById("psPrinterModel");
+                if (printerSel) {
+                    const printers = data.available_printers || [];
+                    printerSel.innerHTML = printers.map(p => `<option value="${p}">${p}</option>`).join("");
+                    if (activePrintSettings.printer_model && !printers.includes(activePrintSettings.printer_model)) {
+                        printerSel.innerHTML += `<option value="${activePrintSettings.printer_model}">${activePrintSettings.printer_model}</option>`;
+                    }
+                }
+                populatePrintSettingsForm(activePrintSettings);
+                renderHudPrintProfile(activePrintSettings);
+            } catch (e) {
+                console.error("Failed to load print settings:", e);
+            }
+        }
+
+        function populatePrintSettingsForm(ps) {
+            if (!ps) return;
+            document.getElementById("psPrinterModel").value = ps.printer_model;
+            document.getElementById("psNozzleDiameter").value = String(ps.nozzle_diameter);
+            document.getElementById("psBedType").value = ps.bed_type;
+            document.getElementById("psLayerHeight").value = ps.layer_height;
+            document.getElementById("psInitialLayerHeight").value = ps.initial_layer_height;
+            document.getElementById("psSeamPosition").value = ps.seam_position;
+            document.getElementById("psLineWidth").value = ps.line_width;
+            document.getElementById("psOuterWallWidth").value = ps.outer_wall_line_width;
+            document.getElementById("psInnerWallWidth").value = ps.inner_wall_line_width;
+            document.getElementById("psFirstLayerWidth").value = ps.initial_layer_line_width;
+            document.getElementById("psWallLoops").value = ps.wall_loops;
+            document.getElementById("psTopShellLayers").value = ps.top_shell_layers;
+            document.getElementById("psBottomShellLayers").value = ps.bottom_shell_layers;
+            document.getElementById("psInfillDensity").value = ps.sparse_infill_density;
+            document.getElementById("psInfillPattern").value = ps.sparse_infill_pattern;
+            document.getElementById("psEnableSupport").checked = Boolean(ps.enable_support);
+            document.getElementById("psSupportBuildPlateOnly").checked = Boolean(ps.support_on_build_plate_only);
+            document.getElementById("psSupportType").value = ps.support_type;
+            document.getElementById("psSupportStyle").value = ps.support_style;
+            document.getElementById("psSupportAngle").value = ps.support_threshold_angle;
+            document.getElementById("psSupportTopZ").value = ps.support_top_z_distance;
+            document.getElementById("psFilamentType").value = ps.filament_type;
+            document.getElementById("psBrimType").value = ps.brim_type;
+            document.getElementById("psBrimWidth").value = ps.brim_width;
+            document.getElementById("psNozzleTemp").value = ps.nozzle_temperature;
+            document.getElementById("psNozzleTempFirst").value = ps.nozzle_temperature_initial_layer;
+            document.getElementById("psBedTemp").value = ps.bed_temperature;
+            document.getElementById("psBedTempFirst").value = ps.bed_temperature_initial_layer;
+            document.getElementById("psBedLevelling").checked = Boolean(ps.bed_levelling);
+            document.getElementById("psFlowCali").checked = Boolean(ps.flow_cali);
+            document.getElementById("psVibrationCali").checked = Boolean(ps.vibration_cali);
+            document.getElementById("psTimelapse").checked = Boolean(ps.timelapse);
+            document.getElementById("psUseAms").checked = Boolean(ps.use_ams);
+            document.getElementById("psAmsSlot").value = ps.ams_slot;
+        }
+
+        function onNozzlePresetChange() {
+            const nozzle = document.getElementById("psNozzleDiameter").value;
+            const preset = nozzlePresetsMap[nozzle];
+            if (!preset) return;
+            document.getElementById("psLayerHeight").value = preset.layer_height;
+            document.getElementById("psInitialLayerHeight").value = preset.initial_layer_height;
+            document.getElementById("psLineWidth").value = preset.line_width;
+            document.getElementById("psOuterWallWidth").value = preset.outer_wall_line_width;
+            document.getElementById("psInnerWallWidth").value = preset.inner_wall_line_width;
+            document.getElementById("psFirstLayerWidth").value = preset.initial_layer_line_width;
+        }
+
+        function onFilamentPresetChange() {
+            const fil = document.getElementById("psFilamentType").value;
+            const preset = filamentPresetsMap[fil];
+            if (!preset) return;
+            document.getElementById("psNozzleTemp").value = preset.nozzle_temperature;
+            document.getElementById("psNozzleTempFirst").value = preset.nozzle_temperature_initial_layer;
+            document.getElementById("psBedTemp").value = preset.bed_temperature;
+            document.getElementById("psBedTempFirst").value = preset.bed_temperature_initial_layer;
+        }
+
+        function openPrintSettingsModal() {
+            loadPrintSettings().then(() => {
+                document.getElementById("printSettingsModal").style.display = "flex";
+            });
+        }
+
+        function closePrintSettingsModal() {
+            document.getElementById("printSettingsModal").style.display = "none";
+        }
+
+        async function savePrintSettings(sliceAfter = false) {
+            const payload = {
+                printer_model: document.getElementById("psPrinterModel").value,
+                nozzle_diameter: parseFloat(document.getElementById("psNozzleDiameter").value),
+                bed_type: document.getElementById("psBedType").value,
+                layer_height: parseFloat(document.getElementById("psLayerHeight").value),
+                initial_layer_height: parseFloat(document.getElementById("psInitialLayerHeight").value),
+                seam_position: document.getElementById("psSeamPosition").value,
+                line_width: parseFloat(document.getElementById("psLineWidth").value),
+                outer_wall_line_width: parseFloat(document.getElementById("psOuterWallWidth").value),
+                inner_wall_line_width: parseFloat(document.getElementById("psInnerWallWidth").value),
+                initial_layer_line_width: parseFloat(document.getElementById("psFirstLayerWidth").value),
+                wall_loops: parseInt(document.getElementById("psWallLoops").value, 10),
+                top_shell_layers: parseInt(document.getElementById("psTopShellLayers").value, 10),
+                bottom_shell_layers: parseInt(document.getElementById("psBottomShellLayers").value, 10),
+                sparse_infill_density: parseInt(document.getElementById("psInfillDensity").value, 10),
+                sparse_infill_pattern: document.getElementById("psInfillPattern").value,
+                enable_support: document.getElementById("psEnableSupport").checked,
+                support_on_build_plate_only: document.getElementById("psSupportBuildPlateOnly").checked,
+                support_type: document.getElementById("psSupportType").value,
+                support_style: document.getElementById("psSupportStyle").value,
+                support_threshold_angle: parseInt(document.getElementById("psSupportAngle").value, 10),
+                support_top_z_distance: parseFloat(document.getElementById("psSupportTopZ").value),
+                filament_type: document.getElementById("psFilamentType").value,
+                brim_type: document.getElementById("psBrimType").value,
+                brim_width: parseFloat(document.getElementById("psBrimWidth").value),
+                nozzle_temperature: parseInt(document.getElementById("psNozzleTemp").value, 10),
+                nozzle_temperature_initial_layer: parseInt(document.getElementById("psNozzleTempFirst").value, 10),
+                bed_temperature: parseInt(document.getElementById("psBedTemp").value, 10),
+                bed_temperature_initial_layer: parseInt(document.getElementById("psBedTempFirst").value, 10),
+                bed_levelling: document.getElementById("psBedLevelling").checked,
+                flow_cali: document.getElementById("psFlowCali").checked,
+                vibration_cali: document.getElementById("psVibrationCali").checked,
+                timelapse: document.getElementById("psTimelapse").checked,
+                use_ams: document.getElementById("psUseAms").checked,
+                ams_slot: parseInt(document.getElementById("psAmsSlot").value, 10) || 0,
+            };
+
+            try {
+                const res = await fetch("/api/print-settings", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    alert("Invalid print settings: " + JSON.stringify(data.detail || data));
+                    return;
+                }
+                activePrintSettings = data.settings;
+                renderHudPrintProfile(activePrintSettings);
+                hasSliced3mf = false;
+                document.getElementById("hudSlicer").innerText = "Settings Updated (Slice Required)";
+                document.getElementById("hudSlicer").style.color = "#f59e0b";
+                syncPrintButton();
+                closePrintSettingsModal();
+                if (sliceAfter) {
+                    await triggerSlice();
+                } else {
+                    appendBubble("assistant", `🎚️ Print settings updated for **${activePrintSettings.printer_model}** (${activePrintSettings.nozzle_diameter}mm nozzle, ${activePrintSettings.layer_height}mm LH, ${activePrintSettings.line_width}mm LW, ${activePrintSettings.enable_support ? activePrintSettings.support_style : 'no supports'}). Click **Slice Model** to regenerate G-code.`);
+                }
+            } catch (e) {
+                alert("Failed to save print settings: " + e.message);
+            }
+        }
 
         function syncPrintButton() {
             const btn = document.getElementById("btnPrint");
@@ -1207,12 +1667,22 @@
                 const data = await res.json();
                 if (res.ok && data.is_sliced) {
                     hasSliced3mf = true;
-                    document.getElementById("hudSlicer").innerText = data.slicer_status || "Sliced (3MF Ready)";
+                    const ap = data.applied_settings || {};
+                    const supTag = data.support_used ? `${ap.support_style || 'supports'} active` : "no supports";
+                    const layersTag = data.layer_count ? `, ${data.layer_count} layers` : "";
+                    const lwTag = ap.line_width ? `, ${ap.line_width}mm LW` : "";
+                    const lhTag = ap.layer_height ? `${ap.layer_height}mm LH` : "";
+                    document.getElementById("hudSlicer").innerText = `Sliced (${supTag})`;
                     document.getElementById("hudSlicer").style.color = "#4ade80";
                     document.getElementById("hudTime").innerText = `${Number(data.estimated_time_minutes).toFixed(1)} mins`;
                     document.getElementById("hudWeight").innerText = `${Number(data.filament_used_grams).toFixed(1)} g`;
                     syncPrintButton();
-                    appendBubble("assistant", `⚡ **Sliced for ${data.printer_label || 'Printer'}**: ${Number(data.estimated_time_minutes).toFixed(1)} min print time, ${Number(data.filament_used_grams).toFixed(1)}g filament.`);
+                    appendBubble(
+                        "assistant",
+                        `⚡ **Sliced for ${ap.printer_model || data.printer_label || 'Printer'}**: ` +
+                        `${Number(data.estimated_time_minutes).toFixed(1)} min, ${Number(data.filament_used_grams).toFixed(1)}g ` +
+                        `(${lhTag}${lwTag}${layersTag}, ${supTag}, ${ap.curr_bed_type || 'Plate'}).`
+                    );
                 } else {
                     const errMsg = data.detail || data.error_detail || data.slicer_status || "Slicing error";
                     document.getElementById("hudSlicer").innerText = "Slicing Failed";
@@ -1520,6 +1990,7 @@
 
         // Hydrate ALL UI state dynamically from live backend endpoints
         loadSettings();
+        loadPrintSettings();
         loadSessionState();
         refreshPrinterStatus(true);
         setInterval(() => refreshPrinterStatus(false), 15000);

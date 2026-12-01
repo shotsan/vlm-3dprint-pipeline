@@ -20,6 +20,8 @@ from vlm_pipeline.workflow.compiler import AssemblyCompiler
 from vlm_pipeline.workflow.task_flow import DeterministicTaskFlow
 from vlm_pipeline.engine.fallback_mesh_engine import FallbackMeshEngine
 from vlm_pipeline.slicer.orca_slicer import HeadlessSlicer
+from vlm_pipeline.slicer.profile_manager import list_available_printers
+from vlm_pipeline.models.print_settings import PrintSettings, FILAMENT_PRESETS, NOZZLE_PRESETS
 from vlm_pipeline.bambu.controller import BambuPrinterController
 from vlm_pipeline.bambu.discovery import BambuDiscoveryService
 from vlm_pipeline.vision.vlm_client import VLMClient
@@ -53,8 +55,23 @@ class SessionState:
     sliced_3mf_path: Optional[Path] = None
     chat_history: List[Dict[str, Any]] = []
     telemetry: Dict[str, Any] = {}
+    print_settings: PrintSettings = PrintSettings()
 
 state = SessionState()
+
+PRINT_SETTINGS_FILE = SESSION_DIR / "print_settings.json"
+if PRINT_SETTINGS_FILE.exists():
+    try:
+        state.print_settings = PrintSettings(**json.loads(PRINT_SETTINGS_FILE.read_text(encoding="utf-8")))
+    except Exception:
+        state.print_settings = PrintSettings()
+
+
+def _save_print_settings() -> None:
+    try:
+        PRINT_SETTINGS_FILE.write_text(state.print_settings.model_dump_json(indent=2), encoding="utf-8")
+    except Exception:
+        pass
 
 # Pre-populate state from existing CAD models if available using REAL mesh audit
 cad_dir = SESSION_DIR / "cad"
@@ -323,9 +340,7 @@ Current Design AST:
             slice_res = slicer.slice_to_3mf(
                 input_model_path=state.stl_path,
                 output_dir=SESSION_DIR / "sliced",
-                filament_type=getattr(state.assembly_plan, "target_material", "PLA"),
-                layer_height=config.print_quality.layer_height_mm,
-                enable_tree_supports=config.print_quality.enable_tree_supports
+                print_settings=state.print_settings,
             )
             state.sliced_3mf_path = Path(slice_res.output_3mf_path) if (slice_res.success and slice_res.output_3mf_path) else None
             is_sliced = slice_res.success
@@ -333,7 +348,12 @@ Current Design AST:
             est_time = slice_res.estimated_time_minutes
             filament_grams = slice_res.filament_used_grams
             if slice_res.success:
-                assistant_reply += f"\n\n⚡ **Sliced for {_get_active_printer_label()}**: {est_time:.1f} min print time, {filament_grams:.1f}g filament."
+                sup_txt = "with supports" if slice_res.support_used else "no supports"
+                assistant_reply += (
+                    f"\n\n⚡ **Sliced for {state.print_settings.printer_model}**: "
+                    f"{est_time:.1f} min, {filament_grams:.1f}g {state.print_settings.filament_type} "
+                    f"({state.print_settings.layer_height:.2f}mm LH, {state.print_settings.line_width:.2f}mm LW, {sup_txt})."
+                )
             else:
                 assistant_reply += f"\n\n⚠️ **Slicing failed**: {slice_res.raw_slicer_output or 'Slicer unavailable'}"
         else:
@@ -353,6 +373,8 @@ Current Design AST:
             "slicer_available": slicer.is_available(),
             "estimated_time_minutes": est_time,
             "filament_used_grams": filament_grams,
+            "support_used": slice_res.support_used if explicit_slice else False,
+            "applied_settings": slice_res.applied_settings if explicit_slice else {},
             "step_size_bytes": state.step_path.stat().st_size if (state.step_path and state.step_path.exists()) else 0,
             "stl_size_bytes": state.stl_path.stat().st_size if (state.stl_path and state.stl_path.exists()) else 0,
         }
@@ -382,7 +404,7 @@ Current Design AST:
 
 @app.get("/api/session")
 async def get_session_state():
-    """Returns real current session state, loaded model telemetry, and slicer availability."""
+    """Returns real current session state, loaded model telemetry, slicer availability, and active PrintSettings."""
     has_stl = bool(state.stl_path and state.stl_path.exists())
     has_step = bool(state.step_path and state.step_path.exists())
     has_sliced = bool(state.sliced_3mf_path and state.sliced_3mf_path.exists())
@@ -395,38 +417,70 @@ async def get_session_state():
         "slicer_available": slicer_available,
         "slicer_bin": slicer.slicer_bin if slicer_available else None,
         "telemetry": state.telemetry if has_stl else {},
+        "print_settings": state.print_settings.model_dump(),
+    }
+
+
+@app.get("/api/print-settings")
+async def get_print_settings():
+    """Returns active user-configurable PrintSettings and available printer/filament/nozzle presets."""
+    return {
+        "settings": state.print_settings.model_dump(),
+        "available_printers": list_available_printers(),
+        "filament_presets": FILAMENT_PRESETS,
+        "nozzle_presets": NOZZLE_PRESETS,
+    }
+
+
+@app.post("/api/print-settings")
+async def update_print_settings(new_settings: PrintSettings):
+    """Updates active PrintSettings and invalidates stale sliced 3MF so updated settings are always re-sliced."""
+    state.print_settings = new_settings
+    _save_print_settings()
+    # Invalidate previously sliced 3MF since print parameters changed
+    state.sliced_3mf_path = None
+    if state.telemetry:
+        state.telemetry["is_sliced"] = False
+        state.telemetry["slicer_status"] = "Settings Changed (Re-slice Required)"
+    return {
+        "status": "success",
+        "settings": state.print_settings.model_dump(),
+        "requires_reslice": True,
     }
 
 
 @app.post("/api/slice")
 async def trigger_slice():
-    """Explicit on-demand slicing endpoint: generates G-code toolpaths via OrcaSlicer CLI."""
+    """Explicit on-demand slicing endpoint using active PrintSettings & official flattened Bambu profiles."""
     if not state.stl_path or not state.stl_path.exists():
         raise HTTPException(status_code=400, detail="No 3D model loaded to slice. Please generate a model first.")
 
-    target_mat = getattr(state.assembly_plan, "target_material", "PLA") if state.assembly_plan else "PLA"
     slice_res = slicer.slice_to_3mf(
         input_model_path=state.stl_path,
         output_dir=SESSION_DIR / "sliced",
-        filament_type=target_mat,
-        layer_height=config.print_quality.layer_height_mm,
-        enable_tree_supports=config.print_quality.enable_tree_supports
+        print_settings=state.print_settings,
     )
     state.sliced_3mf_path = Path(slice_res.output_3mf_path) if (slice_res.success and slice_res.output_3mf_path) else None
 
     state.telemetry["is_sliced"] = slice_res.success
-    state.telemetry["slicer_status"] = "Ready (OrcaSlicer 3MF)" if slice_res.success else "Slicing Failed"
+    state.telemetry["slicer_status"] = "Sliced (3MF Ready)" if slice_res.success else "Slicing Failed"
     state.telemetry["estimated_time_minutes"] = slice_res.estimated_time_minutes
     state.telemetry["filament_used_grams"] = slice_res.filament_used_grams
+    state.telemetry["layer_count"] = slice_res.layer_count
+    state.telemetry["support_used"] = slice_res.support_used
+    state.telemetry["applied_settings"] = slice_res.applied_settings
 
     return {
         "status": "success" if slice_res.success else "failed",
         "is_sliced": slice_res.success,
         "slicer_status": state.telemetry["slicer_status"],
         "error_detail": slice_res.raw_slicer_output if not slice_res.success else None,
-        "printer_label": _get_active_printer_label(),
+        "printer_label": state.print_settings.printer_model,
         "estimated_time_minutes": slice_res.estimated_time_minutes,
         "filament_used_grams": slice_res.filament_used_grams,
+        "layer_count": slice_res.layer_count,
+        "support_used": slice_res.support_used,
+        "applied_settings": slice_res.applied_settings,
         "has_sliced_3mf": state.sliced_3mf_path is not None
     }
 
@@ -462,24 +516,27 @@ class PrinterConfigUpdate(BaseModel):
 @app.post("/api/printer-config")
 async def update_printer_config(req: PrinterConfigUpdate):
     """Configures the active Bambu Lab printer target at runtime."""
+    model_name = req.model_name.strip()
     bambu.configure(
         ip=req.ip.strip(),
         serial=req.serial.strip(),
         access_code=req.access_code.strip(),
-        model_name=req.model_name.strip()
+        model_name=model_name
     )
+    if model_name and model_name in list_available_printers() and state.print_settings.printer_model != model_name:
+        state.print_settings.printer_model = model_name
+        _save_print_settings()
     return await get_printer_status(rescan=False)
 
 
 @app.post("/api/print")
 async def trigger_print():
-    """Dispatches the sliced 3MF project over local LAN to the configured Bambu Lab printer."""
+    """Dispatches the sliced 3MF project over local LAN using active PrintSettings."""
     if not state.sliced_3mf_path or not state.sliced_3mf_path.exists():
         raise HTTPException(
             status_code=400,
             detail=(
-                "Cannot dispatch: Model has not been sliced into G-code toolpaths. "
-                "A 3D printer cannot execute raw STL triangles. "
+                "Cannot dispatch: Model has not been sliced with current Print Settings. "
                 "Click 'Slice Model' first."
             )
         )
@@ -489,7 +546,11 @@ async def trigger_print():
             detail="Cannot dispatch: Printer IP, Serial, and LAN Access Code are not configured."
         )
 
-    res = bambu.print_model(state.sliced_3mf_path, auto_start=True)
+    res = bambu.print_model(
+        state.sliced_3mf_path,
+        auto_start=True,
+        print_settings=state.print_settings,
+    )
     return res
 
 
@@ -507,12 +568,15 @@ async def get_printer_status(rescan: bool = False):
                 break
     elif discovered:
         active_discovered = discovered[0]
+        disc_model = active_discovered.get("model_name", "")
         bambu.configure(
             ip=active_discovered.get("ip", ""),
             serial=active_discovered.get("serial", ""),
             access_code=bambu.access_code,
-            model_name=active_discovered.get("model_name", "")
+            model_name=disc_model
         )
+        if disc_model and disc_model in list_available_printers() and not PRINT_SETTINGS_FILE.exists():
+            state.print_settings.printer_model = disc_model
 
     if not bambu.ip and not active_discovered:
         return {

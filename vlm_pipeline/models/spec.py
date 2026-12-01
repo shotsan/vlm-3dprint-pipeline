@@ -77,5 +77,7 @@ class SlicerResult(BaseModel):
     estimated_time_minutes: float = 0.0
     filament_used_grams: float = 0.0
     layer_count: int = 0
+    support_used: bool = False
     support_volume_cm3: float = 0.0
+    applied_settings: Dict[str, Any] = Field(default_factory=dict)
     raw_slicer_output: str = ""

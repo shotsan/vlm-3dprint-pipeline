@@ -41,10 +41,15 @@ class BambuPrinterController:
         self.ftps = BambuFTPSClient(ip=self.ip, access_code=self.access_code)
         self.mqtt = BambuMQTTClient(ip=self.ip, serial=self.serial, access_code=self.access_code)
 
-    def print_model(self, file_path: Path, auto_start: bool = True) -> Dict[str, Any]:
+    def print_model(
+        self,
+        file_path: Path,
+        auto_start: bool = True,
+        print_settings: Optional[Any] = None,
+    ) -> Dict[str, Any]:
         """
         Uploads a sliced .gcode.3mf file over local FTPS and triggers
-        the automated print job via local MQTT.
+        the automated print job via local MQTT using the user's PrintSettings.
         """
         if not self.ip or not self.serial or not self.access_code:
             return {
@@ -65,7 +70,18 @@ class BambuPrinterController:
 
         if auto_start:
             print(f"[Controller] Triggering print job for {filename}...")
-            start_ok = self.mqtt.send_print_job(filename=filename)
+            mqtt_kwargs: Dict[str, Any] = {"filename": filename}
+            if print_settings is not None:
+                mqtt_kwargs.update({
+                    "bed_type": print_settings.mqtt_bed_type(),
+                    "timelapse": print_settings.timelapse,
+                    "bed_levelling": print_settings.bed_levelling,
+                    "flow_cali": print_settings.flow_cali,
+                    "vibration_cali": print_settings.vibration_cali,
+                    "use_ams": print_settings.use_ams,
+                    "ams_slot": print_settings.ams_slot,
+                })
+            start_ok = self.mqtt.send_print_job(**mqtt_kwargs)
             return {
                 "success": start_ok,
                 "filename": filename,

@@ -122,7 +122,18 @@ class BambuMQTTClient:
         except Exception as e:
             return {"online": False, "error": str(e), "gcode_state": "OFFLINE"}
 
-    def send_print_job(self, filename: str, plate_id: int = 1) -> bool:
+    def send_print_job(
+        self,
+        filename: str,
+        plate_id: int = 1,
+        bed_type: str = "textured_plate",
+        timelapse: bool = False,
+        bed_levelling: bool = True,
+        flow_cali: bool = True,
+        vibration_cali: bool = True,
+        use_ams: bool = False,
+        ams_slot: int = 0,
+    ) -> bool:
         """Dispatches an already-uploaded 3MF project to print on the configured Bambu printer."""
         if not self.ip or not self.serial or not self.access_code:
             return False
@@ -143,20 +154,23 @@ class BambuMQTTClient:
         context.verify_mode = ssl.CERT_NONE
         client.tls_set_context(context)
 
-        payload = {
-            "print": {
-                "command": "project_file",
-                "param": f"Metadata/plate_{plate_id}.gcode",
-                "subtask_name": filename,
-                "url": f"ftp:///{filename}",
-                "bed_type": "textured_plate",
-                "timelapse": False,
-                "bed_levelling": True,
-                "flow_cali": True,
-                "vibration_cali": True,
-                "sequence_id": "2"
-            }
+        print_cmd: Dict[str, Any] = {
+            "command": "project_file",
+            "param": f"Metadata/plate_{plate_id}.gcode",
+            "subtask_name": filename,
+            "url": f"ftp:///{filename}",
+            "bed_type": bed_type,
+            "timelapse": bool(timelapse),
+            "bed_levelling": bool(bed_levelling),
+            "flow_cali": bool(flow_cali),
+            "vibration_cali": bool(vibration_cali),
+            "use_ams": bool(use_ams),
+            "sequence_id": "2",
         }
+        if use_ams:
+            print_cmd["ams_mapping"] = [int(ams_slot)]
+
+        payload = {"print": print_cmd}
 
         try:
             client.connect(self.ip, config.bambu.port_mqtt, keepalive=10)
