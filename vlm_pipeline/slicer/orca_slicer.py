@@ -198,6 +198,10 @@ class HeadlessSlicer:
                         else:
                             zout.writestr(item, zin.read(item.filename))
             tmp_path.replace(archive_3mf)
+            try:
+                os.chmod(archive_3mf, 0o644)
+            except OSError:
+                pass
         except Exception:
             pass
 

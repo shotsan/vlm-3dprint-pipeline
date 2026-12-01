@@ -771,10 +771,10 @@
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
                 .STEP
             </a>
-            <a href="/api/model.3mf" class="btn-download-step" id="btnDownload3mf" download style="opacity: 0.4; pointer-events: none;" title="Download sliced .gcode.3mf (Slice Model first)">
+            <button class="btn-download-step" id="btnDownload3mf" onclick="downloadOrSave3mf(true)" disabled style="opacity: 0.4; cursor: pointer;" title="Save sliced .gcode.3mf to ~/Downloads (Slice Model first)">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
                 .3MF
-            </a>
+            </button>
             <button class="btn-action-ghost" id="btnPrintSettings" onclick="openPrintSettingsModal()" title="Configure Bambu Print Settings (Nozzle, Line Width, Tree Supports, Infill, Temps)">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
                 Print Settings
@@ -1037,13 +1037,14 @@
                 </div>
 
                 <div class="ps-section">
-                    <div class="ps-section-title">Official Signed Cloud Handoff (Zero Firmware Restrictions)</div>
+                    <div class="ps-section-title">Desktop Slicer Handoff & .3MF Export</div>
                     <span style="font-size: 11.5px; color: var(--text-secondary);">
-                        Your model is sliced with genuine Bambu Lab P2S profiles. Send it through Bambu Connect or open the `.gcode.3mf` in Bambu Studio while keeping Cloud Mode + Bambu Handy active:
+                        Your model is sliced with official Bambu Lab P2S profiles. Open it directly in your installed slicer, hand off to Bambu Connect (if installed), or save the `.gcode.3mf` straight to `~/Downloads`:
                     </span>
-                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-                        <button class="btn-action-ghost" onclick="openInBambuConnect()">Open in Bambu Connect</button>
-                        <a href="/api/model.3mf" class="btn-action-ghost" download style="text-decoration: none;">Download .gcode.3mf</a>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button class="btn-action-ghost" onclick="openExternalApp('orca')">Open in OrcaSlicer</button>
+                        <button class="btn-action-ghost" onclick="openExternalApp('bambu-connect')">Open in Bambu Connect</button>
+                        <button class="btn-action-ghost" onclick="downloadOrSave3mf(true)">Save .gcode.3mf to ~/Downloads</button>
                     </div>
                 </div>
 
@@ -1487,9 +1488,9 @@
             }
 
             if (dl3mf) {
+                dl3mf.disabled = !hasSliced3mf;
                 dl3mf.style.opacity = hasSliced3mf ? "1" : "0.4";
-                dl3mf.style.pointerEvents = hasSliced3mf ? "auto" : "none";
-                dl3mf.title = hasSliced3mf ? "Download sliced .gcode.3mf" : "Slice Model first";
+                dl3mf.title = hasSliced3mf ? "Save sliced .gcode.3mf to ~/Downloads" : "Slice Model first";
             }
 
             const canPrint = hasSliced3mf && printerIsOnline;
@@ -1848,18 +1849,65 @@
             }
         }
 
-        async function openInBambuConnect() {
+        async function downloadOrSave3mf(reveal = false) {
             try {
-                const res = await fetch("/api/bambu-connect-url");
+                const res = await fetch("/api/export-3mf", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ reveal: Boolean(reveal) })
+                });
                 const data = await res.json();
                 if (!res.ok) {
-                    alert(data.detail || "Slice the model first before opening in Bambu Connect.");
+                    alert(data.detail || "Slice the model first before saving .3MF.");
                     return;
                 }
-                window.location.href = data.url;
-                appendBubble("assistant", `🚀 Handing off \`${data.filename}\` to **Bambu Connect** (or download via the **.3MF** button in the top bar).`);
+                appendBubble(
+                    "assistant",
+                    `💾 **Saved sliced 3MF**: \`${data.saved_path}\` (${data.size_mb} MB)${data.revealed ? ' — opened in Files.' : '.'}`
+                );
+                // Also trigger standard browser download for non-webview browsers
+                try {
+                    const dlRes = await fetch("/api/model.3mf");
+                    if (dlRes.ok) {
+                        const blob = await dlRes.blob();
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = data.filename || "model.gcode.3mf";
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        setTimeout(() => URL.revokeObjectURL(url), 3000);
+                    }
+                } catch (_) {}
             } catch (e) {
-                alert("Failed to open Bambu Connect: " + e.message);
+                alert("Failed to save .gcode.3mf: " + e.message);
+            }
+        }
+
+        async function openExternalApp(target = "orca") {
+            try {
+                const res = await fetch("/api/open-external", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ target })
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    alert(data.detail || "Slice the model first before opening externally.");
+                    return;
+                }
+                if (data.status === "launched") {
+                    const label = target === "orca" ? "OrcaSlicer" : "Bambu Connect";
+                    appendBubble("assistant", `🚀 Opened \`${data.filename || data.file_path}\` in **${label}**.`);
+                    closePrinterModal();
+                } else {
+                    const msg = data.error || `Could not launch ${target}.`;
+                    appendBubble("assistant", `⚠️ ${msg}`);
+                    alert(msg);
+                }
+            } catch (e) {
+                alert("External app handoff error: " + e.message);
             }
         }
 
@@ -2292,8 +2340,8 @@
                     const errText = data.error || data.status || "Unknown error";
                     const fallbackHtml = data.fallback_available
                         ? `<div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">
-                               <button class="btn-action-ghost" onclick="openInBambuConnect()">Open in Bambu Connect</button>
-                               <a href="/api/model.3mf" class="btn-action-ghost" download style="text-decoration:none;">Download .gcode.3mf</a>
+                               <button class="btn-action-ghost" onclick="openExternalApp('orca')">Open in OrcaSlicer</button>
+                               <button class="btn-action-ghost" onclick="downloadOrSave3mf(true)">Save .gcode.3mf to ~/Downloads</button>
                            </div>`
                         : "";
                     appendBubble("assistant", `⚠️ **Print dispatch failed**: ${errText}${fallbackHtml}`);

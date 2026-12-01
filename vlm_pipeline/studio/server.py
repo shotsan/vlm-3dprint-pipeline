@@ -90,14 +90,23 @@ if cad_dir.exists():
         except Exception:
             is_watertight = None
             non_manifold_edges = None
+        sliced_cand = SESSION_DIR / "sliced" / f"{latest_stl.stem}.gcode.3mf"
+        sliced_meta = {}
+        if sliced_cand.exists() and sliced_cand.stat().st_mtime >= latest_stl.stat().st_mtime:
+            state.sliced_3mf_path = sliced_cand
+            sliced_meta = HeadlessSlicer._parse_3mf_metadata(sliced_cand)
+
         state.telemetry = {
             "part_name": latest_stl.stem,
             "is_watertight": is_watertight,
             "non_manifold_edges": non_manifold_edges,
-            "is_sliced": False,
-            "slicer_status": "Not Sliced",
-            "estimated_time_minutes": 0.0,
-            "filament_used_grams": 0.0,
+            "is_sliced": state.sliced_3mf_path is not None,
+            "slicer_status": "Sliced (3MF Ready)" if state.sliced_3mf_path else "Not Sliced",
+            "estimated_time_minutes": sliced_meta.get("time_min", 0.0),
+            "filament_used_grams": sliced_meta.get("grams", 0.0),
+            "layer_count": sliced_meta.get("layer_count", 0),
+            "support_used": sliced_meta.get("support_used", False),
+            "applied_settings": sliced_meta.get("applied_settings", {}),
             "stl_size_bytes": latest_stl.stat().st_size,
         }
 vlm_client = VLMClient()
@@ -513,24 +522,142 @@ async def download_3mf():
     """Serves the sliced .gcode.3mf archive ready for Bambu Connect / Bambu Studio / SD card."""
     if not state.sliced_3mf_path or not state.sliced_3mf_path.exists():
         raise HTTPException(status_code=404, detail="No sliced .gcode.3mf file available. Click 'Slice Model' first.")
+    try:
+        os.chmod(state.sliced_3mf_path, 0o644)
+    except OSError:
+        pass
     return FileResponse(
         state.sliced_3mf_path,
-        media_type="application/vnd.ms-package.3dmanufacturing-3dmodel+xml",
+        media_type="application/octet-stream",
         filename=state.sliced_3mf_path.name,
     )
 
 
+class Export3MFRequest(BaseModel):
+    reveal: bool = False
+
+
+@app.post("/api/export-3mf")
+async def export_3mf_to_downloads(req: Export3MFRequest):
+    """Copies the sliced .gcode.3mf to ~/Downloads so it works reliably even in embedded IDE browsers."""
+    import subprocess
+    if not state.sliced_3mf_path or not state.sliced_3mf_path.exists():
+        raise HTTPException(status_code=400, detail="No sliced .gcode.3mf available. Click 'Slice Model' first.")
+
+    downloads_dir = Path.home() / "Downloads"
+    downloads_dir.mkdir(parents=True, exist_ok=True)
+    dest = downloads_dir / state.sliced_3mf_path.name
+    shutil.copy2(state.sliced_3mf_path, dest)
+    try:
+        os.chmod(dest, 0o644)
+    except OSError:
+        pass
+
+    revealed = False
+    if req.reveal:
+        opener = shutil.which("nautilus") or shutil.which("xdg-open")
+        if opener:
+            try:
+                cmd = [opener, "--select", str(dest)] if Path(opener).name == "nautilus" else [opener, str(downloads_dir)]
+                subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                revealed = True
+            except Exception:
+                pass
+
+    return {
+        "status": "success",
+        "filename": dest.name,
+        "saved_path": str(dest),
+        "size_mb": round(dest.stat().st_size / (1024 * 1024), 2),
+        "revealed": revealed,
+    }
+
+
+class OpenExternalRequest(BaseModel):
+    target: str = "bambu-connect"  # "bambu-connect", "orca", or "folder"
+
+
+@app.post("/api/open-external")
+async def open_external_app(req: OpenExternalRequest):
+    """Opens the sliced .gcode.3mf in an actually installed local desktop app (never silently fails)."""
+    import subprocess
+    from urllib.parse import quote
+
+    if not state.sliced_3mf_path or not state.sliced_3mf_path.exists():
+        raise HTTPException(status_code=400, detail="Slice the model first before opening externally.")
+
+    try:
+        os.chmod(state.sliced_3mf_path, 0o644)
+    except OSError:
+        pass
+
+    abs_path = str(state.sliced_3mf_path.resolve())
+    name = state.sliced_3mf_path.name
+
+    if req.target == "bambu-connect":
+        # Check whether Bambu Connect binary or URL scheme handler is genuinely installed
+        bc_bin = shutil.which("bambu-connect")
+        scheme_handler = ""
+        try:
+            q = subprocess.run(
+                ["xdg-mime", "query", "default", "x-scheme-handler/bambu-connect"],
+                capture_output=True, text=True, timeout=3
+            )
+            scheme_handler = q.stdout.strip()
+        except Exception:
+            pass
+
+        if not bc_bin and not scheme_handler:
+            return {
+                "status": "not_installed",
+                "target": "bambu-connect",
+                "error": (
+                    "Bambu Connect is NOT installed on this Linux machine (no bambu-connect binary or URL handler found). "
+                    "Use 'Open in OrcaSlicer' or 'Save to ~/Downloads' instead, or install Bambu Connect from bambulab.com."
+                ),
+            }
+
+        url = f"bambu-connect://import-file?path={quote(abs_path)}&name={quote(name)}&version=1.0.0"
+        try:
+            cmd = [bc_bin, url] if bc_bin else ["xdg-open", url]
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            return {"status": "launched", "target": "bambu-connect", "url": url, "file_path": abs_path}
+        except Exception as e:
+            return {"status": "error", "target": "bambu-connect", "error": str(e)}
+
+    if req.target == "orca":
+        orca_bin = shutil.which("orca-slicer") or str(Path.home() / ".local" / "bin" / "orca-slicer")
+        if not Path(orca_bin).is_file():
+            return {"status": "not_installed", "target": "orca", "error": "OrcaSlicer binary not found."}
+        try:
+            subprocess.Popen([orca_bin, abs_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            return {"status": "launched", "target": "orca", "file_path": abs_path, "filename": name}
+        except Exception as e:
+            return {"status": "error", "target": "orca", "error": str(e)}
+
+    return await export_3mf_to_downloads(Export3MFRequest(reveal=True))
+
+
 @app.get("/api/bambu-connect-url")
 async def get_bambu_connect_url():
-    """Returns the official Bambu Connect deep-link URL for signed Cloud printing."""
+    """Returns Bambu Connect deep-link metadata plus real installation check."""
+    import subprocess
     if not state.sliced_3mf_path or not state.sliced_3mf_path.exists():
         raise HTTPException(status_code=400, detail="Slice the model first before opening in Bambu Connect.")
     from urllib.parse import quote
     abs_path = str(state.sliced_3mf_path.resolve())
     name = state.sliced_3mf_path.name
     url = f"bambu-connect://import-file?path={quote(abs_path)}&name={quote(name)}&version=1.0.0"
+    installed = bool(shutil.which("bambu-connect"))
+    if not installed:
+        try:
+            q = subprocess.run(["xdg-mime", "query", "default", "x-scheme-handler/bambu-connect"], capture_output=True, text=True, timeout=3)
+            installed = bool(q.stdout.strip())
+        except Exception:
+            pass
     return {
         "url": url,
+        "installed": installed,
         "file_path": abs_path,
         "filename": name,
     }
