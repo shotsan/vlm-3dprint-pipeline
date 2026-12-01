@@ -2227,7 +2227,8 @@
         const scene = new THREE.Scene();
 
         const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 2000);
-        camera.position.set(150, -170, 150);
+        camera.up.set(0, 0, 1);
+        camera.position.set(135, -165, 115);
 
         const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
         renderer.setSize(container.clientWidth, container.clientHeight);
@@ -2246,7 +2247,7 @@
         const hemiLight = new THREE.HemisphereLight(0xffffff, 0x1e293b, 0.85);
         scene.add(hemiLight);
         const dirLight = new THREE.DirectionalLight(0xffffff, 0.95);
-        dirLight.position.set(160, 160, 260);
+        dirLight.position.set(160, -140, 260);
         scene.add(dirLight);
 
         // Materials
@@ -2254,22 +2255,22 @@
         const wireMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, wireframe: true });
         const overhangShaderMat = new THREE.ShaderMaterial({
             vertexShader: `
-                varying vec3 vNormal;
+                varying vec3 vWorldNormal;
                 void main() {
-                    vNormal = normalize(normalMatrix * normal);
+                    vWorldNormal = normalize(mat3(modelMatrix) * normal);
                     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
                 }
             `,
             fragmentShader: `
-                varying vec3 vNormal;
+                varying vec3 vWorldNormal;
                 void main() {
-                    float dotDown = dot(vNormal, vec3(0.0, 0.0, -1.0));
+                    float dotDown = dot(normalize(vWorldNormal), vec3(0.0, 0.0, -1.0));
                     if (dotDown > 0.7071) {
-                        gl_FragColor = vec4(0.937, 0.267, 0.267, 1.0); // RED > 45 deg
+                        gl_FragColor = vec4(0.937, 0.267, 0.267, 1.0); // RED > 45 deg overhang
                     } else if (dotDown > 0.5) {
-                        gl_FragColor = vec4(0.917, 0.702, 0.031, 1.0); // YELLOW
+                        gl_FragColor = vec4(0.917, 0.702, 0.031, 1.0); // YELLOW 30-45 deg
                     } else {
-                        gl_FragColor = vec4(0.133, 0.773, 0.369, 1.0); // GREEN
+                        gl_FragColor = vec4(0.133, 0.773, 0.369, 1.0); // GREEN printable
                     }
                 }
             `,
@@ -2337,8 +2338,9 @@
         }
 
         function resetCamera() {
-            camera.position.set(150, -170, 150);
-            controls.target.set(0, 0, 15);
+            camera.up.set(0, 0, 1);
+            camera.position.set(135, -165, 115);
+            controls.target.set(0, 0, 35);
             controls.update();
         }
 

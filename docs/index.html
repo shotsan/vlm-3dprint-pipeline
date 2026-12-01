@@ -622,6 +622,46 @@
         .flow-step-text strong { color: var(--text-primary); font-size: 14.5px; display: block; margin-bottom: 2px; }
         .flow-step-text span { color: var(--text-secondary); font-size: 13px; }
 
+        /* Screenshot Showcase & Figures */
+        .doc-figure {
+            margin: 22px 0 28px 0;
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: var(--shadow-md);
+        }
+        .doc-figure img {
+            width: 100%;
+            height: auto;
+            display: block;
+            background: #090a0f;
+        }
+        .doc-figure figcaption {
+            padding: 12px 16px;
+            font-size: 13px;
+            color: var(--text-secondary);
+            border-top: 1px solid var(--border-subtle);
+            background: var(--bg-surface);
+        }
+        .doc-figure figcaption strong {
+            color: var(--text-primary);
+        }
+        .gallery-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 18px;
+            margin: 18px 0 28px 0;
+        }
+        .gallery-grid .doc-figure {
+            margin: 0;
+        }
+        @media (max-width: 768px) {
+            .gallery-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
         footer {
             margin-top: 80px;
             padding-top: 28px;
@@ -652,11 +692,12 @@
 
         <div class="header-actions">
             <nav class="header-nav">
+                <a href="#showcase">Showcase</a>
                 <a href="#quickstart">Quickstart</a>
                 <a href="#architecture">Architecture</a>
                 <a href="#catalog">Catalog</a>
-                <a href="#slicer">OrcaSlicer</a>
-                <a href="#bambu">Bambu P1S</a>
+                <a href="#slicer">Slicer & Profiles</a>
+                <a href="#bambu">Bambu Lab</a>
             </nav>
 
             <button class="btn-theme-toggle" onclick="toggleTheme()" title="Toggle Light/Dark Theme">
@@ -681,6 +722,7 @@
             <div class="nav-group">
                 <div class="nav-title">Overview</div>
                 <ul class="nav-list">
+                    <li class="nav-item"><a href="#showcase">Real-World Showcase <span class="nav-badge">Live UI</span></a></li>
                     <li class="nav-item"><a href="#introduction">Introduction <span class="nav-badge">Concept</span></a></li>
                     <li class="nav-item"><a href="#philosophy">Core Philosophy <span class="nav-badge">Design</span></a></li>
                     <li class="nav-item"><a href="#quickstart">Quickstart Installation <span class="nav-badge">Setup</span></a></li>
@@ -689,24 +731,22 @@
             <div class="nav-group">
                 <div class="nav-title">Architecture</div>
                 <ul class="nav-list">
-                    <li class="nav-item"><a href="#architecture">5-Gate Pipeline <span class="nav-badge">Core</span></a></li>
-                    <li class="nav-item"><a href="#slot-filling">AST Slot-Filling <span class="nav-badge">VLM</span></a></li>
-                    <li class="nav-item"><a href="#cad-kernel">OpenCASCADE B-Rep <span class="nav-badge">Solids</span></a></li>
-                    <li class="nav-item"><a href="#generative-engine">Generative CAD Engine <span class="nav-badge">Loft/Sweep</span></a></li>
+                    <li class="nav-item"><a href="#architecture">Pipeline Architecture <span class="nav-badge">Core</span></a></li>
+                    <li class="nav-item"><a href="#generative-engine">Generative CAD & Voronoi <span class="nav-badge">Loft/SDF</span></a></li>
                 </ul>
             </div>
             <div class="nav-group">
                 <div class="nav-title">Tooling & Manufacturing</div>
                 <ul class="nav-list">
                     <li class="nav-item"><a href="#catalog">Component Catalog <span class="nav-badge">130+</span></a></li>
-                    <li class="nav-item"><a href="#slicer">OrcaSlicer CLI <span class="nav-badge">G-code</span></a></li>
-                    <li class="nav-item"><a href="#bambu">Bambu P1S LAN <span class="nav-badge">FTPS/MQTT</span></a></li>
+                    <li class="nav-item"><a href="#slicer">OrcaSlicer & Profiles <span class="nav-badge">G-code</span></a></li>
+                    <li class="nav-item"><a href="#bambu">Bambu Lab Hardware <span class="nav-badge">LAN/Cloud</span></a></li>
                 </ul>
             </div>
             <div class="nav-group">
                 <div class="nav-title">Interfaces</div>
                 <ul class="nav-list">
-                    <li class="nav-item"><a href="#web-studio">Interactive Web Studio <span class="nav-badge">GUI</span></a></li>
+                    <li class="nav-item"><a href="#web-studio">Interactive Web Studio <span class="nav-badge">SSE Chat</span></a></li>
                     <li class="nav-item"><a href="#cli-ref">CLI Commands <span class="nav-badge">Terminal</span></a></li>
                     <li class="nav-item"><a href="#mcp-server">FastMCP Server <span class="nav-badge">AI Agents</span></a></li>
                     <li class="nav-item"><a href="#license">License <span class="nav-badge">MIT</span></a></li>
@@ -718,17 +758,61 @@
         <main class="docs-content">
             
             <div class="hero-banner">
-                <div class="hero-badge">✦ Autonomous Physical AI • Zero-Cloud LAN Mode</div>
+                <div class="hero-badge">✦ Autonomous Multimodal CAD • OpenCASCADE B-Rep • Bambu Lab P2S / P1S / X1C / A1</div>
                 <h1 class="hero-title">Deterministic VLM-to-3D-Print Pipeline</h1>
                 <p class="hero-desc">
-                    An industrial manufacturing pipeline that transforms 2D technical sketches, diagrams, and photos into verified, 100% watertight 2-manifold B-Rep solids, slices them headlessly via OrcaSlicer, and dispatches them over local LAN directly to Bambu Lab 3D printers.
+                    An interactive additive manufacturing workstation and pipeline that connects Vision-Language Models and local terminal agents (Google Antigravity &amp; Claude Code) directly to OpenCASCADE B-Rep solid modeling, procedural Voronoi/TPMS surface modifiers, official flattened Bambu Lab slicer profiles, and LAN/Cloud print dispatch.
                 </p>
 
                 <div class="cta-row">
                     <a href="#quickstart" class="btn-primary">⚡ Quickstart Guide</a>
-                    <a href="#web-studio" class="btn-secondary">🖥️ Launch Web Studio</a>
+                    <a href="#showcase" class="btn-secondary">🖼️ Real-World Screenshots</a>
                 </div>
             </div>
+
+            <!-- SECTION: Real-World Showcase -->
+            <section id="showcase">
+                <h2 class="section-title">Real-World Studio Showcase</h2>
+                <p>
+                    Actual screenshots captured directly from the live <strong>Bambu VLM Studio</strong> (<code>http://127.0.0.1:8000</code>) inspecting watertight 2-manifold OpenCASCADE + SDF lattice geometry, streaming live Antigravity responses, analyzing print overhangs, and configuring official Bambu Lab profiles.
+                </p>
+
+                <figure class="doc-figure">
+                    <img src="images/studio-workspace.png" alt="Bambu VLM Studio — Interactive Z-up 3D Viewport and HUD">
+                    <figcaption>
+                        <strong>1. Interactive Z-Up 3D B-Rep Viewport &amp; Telemetry HUD:</strong> Real-time Three.js visualization on a 256×256 mm build plate displaying exact envelope dimensions (<code>105.7 × 49.8 × 96.8 mm</code>), watertight manifold verification (<code>0 errors</code>), active OrcaSlicer profile summary, and one-click <code>.STEP</code> / <code>.3MF</code> / Bambu Studio handoff.
+                    </figcaption>
+                </figure>
+
+                <figure class="doc-figure">
+                    <img src="images/studio-streaming-chat.png" alt="Live Interactive Streaming Chat with Google Antigravity">
+                    <figcaption>
+                        <strong>2. Live Token-by-Token Antigravity Streaming Chat:</strong> Powered by <code>POST /api/chat/stream</code> and <code>agy --output-format stream-json --resume</code>. The 3D viewport stays fully rotatable while responses stream live, complete with status pills, persistent multi-turn memory, collapsible CAD JSON inspection, and an instant red <strong>Stop</strong> button (<code>POST /api/chat/cancel</code>).
+                    </figcaption>
+                </figure>
+
+                <div class="gallery-grid">
+                    <figure class="doc-figure">
+                        <img src="images/studio-overhang-heatmap.png" alt="World-Space Overhang Heatmap Shader">
+                        <figcaption>
+                            <strong>3. World-Space Overhang Heatmap:</strong> Custom GLSL shader evaluates surface normals against the build-plate <code>-Z</code> gravity axis (red &gt;45°, yellow 30–45°, green self-supporting).
+                        </figcaption>
+                    </figure>
+                    <figure class="doc-figure">
+                        <img src="images/studio-wireframe.png" alt="Watertight Manifold Wireframe Inspection">
+                        <figcaption>
+                            <strong>4. Watertight Manifold Wireframe:</strong> Inspect closed triangle topology and strut thickness prior to headless slicing.
+                        </figcaption>
+                    </figure>
+                </div>
+
+                <figure class="doc-figure">
+                    <img src="images/studio-print-settings.png" alt="Official Bambu Lab Slicer & Print Settings Modal">
+                    <figcaption>
+                        <strong>5. Official Flattened Bambu Lab Slicer &amp; Print Settings:</strong> Configure printer profiles (Bambu Lab P2S, P1S, X1C, A1, A1 Mini), nozzle diameters (<code>0.2–0.8 mm</code>), calibrated line widths, Tree Slim / Organic / Normal supports, infill density/patterns, filament temperatures, brim, calibration flags, and AMS slots.
+                    </figcaption>
+                </figure>
+            </section>
 
             <!-- SECTION: Introduction -->
             <section id="introduction">
@@ -976,51 +1060,9 @@ vlm-print setup-slicer</code></pre>
                     </div>
                 </div>
 
-                <h3 class="subsection-title">Example: Organic Bird Figurine Loft & Slicing</h3>
-                <p>How an organic bird figurine is modeled via transverse cross-section splines and compiled into an exact, watertight 3D solid:</p>
-
-                <div class="code-container">
-                    <div class="code-header">
-                        <div class="code-dots">
-                            <div class="code-dot dot-red"></div>
-                            <div class="code-dot dot-yellow"></div>
-                            <div class="code-dot dot-green"></div>
-                        </div>
-                        <button class="btn-copy" onclick="copySnippet(this)">Copy</button>
-                    </div>
-                    <pre><code># GenerativeCADPlan: Continuous Multi-Section Loft
-{
-  "part_name": "organic_bird_figurine",
-  "target_material": "PLA",
-  "features": [
-    {
-      "feature_id": "bird_sculpture",
-      "operation": "ORGANIC_SHAPE",
-      "boolean": "BASE",
-      "organic_type": "bird_figurine",
-      "organic_parameters": {
-        "height_mm": 80.0,
-        "wingspan_mm": 70.0,
-        "has_base": true
-      }
-    }
-  ]
-}</code></pre>
-                </div>
-
-                <div class="callout tip">
-                    <div class="callout-icon">💡</div>
-                    <div class="callout-content">
-                        <strong>Mathematically Watertight:</strong> Because lofts and revolves are computed directly by the OpenCASCADE B-Rep geometric kernel, the output mesh has 0 non-manifold edges, 0 zero-area faces, and guaranteed 2-manifold boundary volume. OrcaSlicer slices it with organic tree supports in seconds.
-                    </div>
-                </div>
-            </section>
-
-            <!-- SECTION: OrcaSlicer -->
-            <section id="slicer">
-                <h2 class="section-title">OrcaSlicer & Bambu Studio Headless Engine</h2>
+                <h3 class="subsection-title">Explicit 3D Loft &amp; Procedural Voronoi / TPMS Surface Modifiers</h3>
                 <p>
-                    Rather than relying on simulated estimates or un-sliceable STLs, the pipeline executes real toolpath generation via OrcaSlicer CLI. The engine loads calibrated JSON configuration profiles:
+                    All freeform shapes are represented with explicit 3D cross-section frames (<code>origin</code>, <code>normal</code>, <code>x_dir</code>, <code>ruled</code>, <code>mirror_y</code>) so any limb, junction, or silhouette can be edited directly in JSON. Any compiled solid (from <code>GenerativeCADPlan</code> or <code>AssemblyPlan</code>) can also apply a shape-agnostic procedural <code>surface_modifier</code> (<code>voronoi</code>, <code>gyroid</code>, <code>schwarz_p</code>, or <code>diamond</code>) using exact SDF shell hollowing, morphological thin-feature preservation, and 3D connected-component filtering to guarantee zero floating islands and 100% watertight output:
                 </p>
 
                 <div class="code-container">
@@ -1032,10 +1074,55 @@ vlm-print setup-slicer</code></pre>
                         </div>
                         <button class="btn-copy" onclick="copySnippet(this)">Copy</button>
                     </div>
-                    <pre><code># Real headless slicing executed by the pipeline
+                    <pre><code>{
+  "surface_modifier": {
+    "pattern": "voronoi",
+    "cell_size_mm": 11.0,
+    "strut_thickness_mm": 2.4,
+    "shell_thickness_mm": 3.5,
+    "preserve_base_mm": 4.5,
+    "preserve_thin_mm": 4.5,
+    "resolution_mm": 0.65,
+    "seed": 42
+  }
+}</code></pre>
+                </div>
+
+                <figure class="doc-figure">
+                    <img src="images/voronoi-4view-audit.png" alt="4-View Procedural Voronoi SDF Surface Audit">
+                    <figcaption>
+                        <strong>4-View Procedural Voronoi Surface Audit:</strong> Exact winding-depth voxelization + Euclidean Distance Transform SDF + blue-noise Voronoi skinning + connected-component island removal + Marching Cubes (~2.8 s, 100% watertight, thin extremities preserved automatically).
+                    </figcaption>
+                </figure>
+
+                <div class="callout tip">
+                    <div class="callout-icon">💡</div>
+                    <div class="callout-content">
+                        <strong>Mathematically Watertight:</strong> Base B-Rep lofts and revolves are computed directly by the OpenCASCADE kernel, and procedural Voronoi/TPMS surface modifiers run a strict single-component SDF + Marching Cubes pass yielding 0 non-manifold edges ready for OrcaSlicer.
+                    </div>
+                </div>
+            </section>
+
+            <!-- SECTION: OrcaSlicer -->
+            <section id="slicer">
+                <h2 class="section-title">OrcaSlicer &amp; Official Flattened Bambu Profiles</h2>
+                <p>
+                    The pipeline executes real headless G-code generation via OrcaSlicer CLI against flattened official Bambu Lab profiles (11 machine profiles covering <strong>P2S, P1S, X1C, A1, and A1 Mini</strong> across 0.2–0.8 mm nozzles, 8 process profiles, and 9 filament profiles in <code>vlm_pipeline/resources/profiles/bbl_flattened/</code>). Every parameter configured in the Web Studio's <strong>Print Settings</strong> modal is applied directly and verified from the resulting <code>.gcode.3mf</code>.
+                </p>
+
+                <div class="code-container">
+                    <div class="code-header">
+                        <div class="code-dots">
+                            <div class="code-dot dot-red"></div>
+                            <div class="code-dot dot-yellow"></div>
+                            <div class="code-dot dot-green"></div>
+                        </div>
+                        <button class="btn-copy" onclick="copySnippet(this)">Copy</button>
+                    </div>
+                    <pre><code># Real headless slicing executed by HeadlessSlicer using flattened Bambu profiles
 orca-slicer \
-  --load-settings "resources/profiles/machine/Bambu Lab P1S 0.4 nozzle.json;resources/profiles/process/0.20mm Standard @BBL X1C.json" \
-  --load-filaments "resources/profiles/filament/Bambu PLA Basic @BBL X1C.json" \
+  --load-settings "machine_profile.json;process_profile.json" \
+  --load-filaments "filament_profile.json" \
   --slice 0 \
   --outputdir ./sliced/ \
   --export-3mf model.gcode.3mf \
@@ -1043,7 +1130,7 @@ orca-slicer \
                 </div>
 
                 <p>
-                    The generated <code>.gcode.3mf</code> is an uncompressed ZIP containing <code>Metadata/slice_info.config</code>. The pipeline extracts exact execution predictions directly from the G-code toolpath stream:
+                    The generated <code>.gcode.3mf</code> contains <code>Metadata/slice_info.config</code> (stamped with the target Bambu <code>printer_model_id</code>, e.g., <code>N7</code> for P2S). The pipeline parses verified execution metrics directly from the sliced archive:
                 </p>
                 <div class="code-container">
                     <div class="code-header">
@@ -1054,22 +1141,26 @@ orca-slicer \
                         </div>
                         <button class="btn-copy" onclick="copySnippet(this)">Copy</button>
                     </div>
-                    <pre><code><!-- Extracted metadata from real slicing engine -->
+                    <pre><code>&lt;!-- Extracted metadata from real sliced .gcode.3mf archive --&gt;
 &lt;config&gt;
   &lt;plate&gt;
-    &lt;metadata key="prediction" value="2712" /&gt;  &lt;!-- 45.2 minutes --&gt;
-    &lt;filament used_m="2.47" used_g="7.4" /&gt;   &lt;!-- 7.4 grams PLA --&gt;
+    &lt;metadata key="prediction" value="2712" /&gt;  &lt;!-- Exact estimated print time --&gt;
+    &lt;filament used_m="2.47" used_g="7.4" /&gt;   &lt;!-- Exact filament mass &amp; length --&gt;
   &lt;/plate&gt;
 &lt;/config&gt;</code></pre>
                 </div>
             </section>
 
-            <!-- SECTION: Bambu LAN Mode -->
+            <!-- SECTION: Bambu Hardware Communication -->
             <section id="bambu">
-                <h2 class="section-title">Zero-Cloud Bambu Lab P1S LAN Communication</h2>
+                <h2 class="section-title">Bambu Lab LAN Discovery, Direct Dispatch &amp; Desktop Handoff</h2>
                 <p>
-                    Bambu Lab printers feature an onboard "LAN Only Mode" that enables local control without external internet access or third-party cloud brokers:
+                    The studio automatically scans your local network via <strong>SSDP multicast</strong> (<code>239.255.255.250:2021</code>) to discover Bambu Lab printers (<strong>P2S, P1S, X1C, A1, A1 Mini</strong>), displaying real IP address, firmware version, and connection mode with zero hardcoded placeholders:
                 </p>
+                <ul>
+                    <li style="margin-bottom: 8px;"><strong>Local LAN Mode (Zero-Cloud):</strong> Uploads <code>.gcode.3mf</code> via implicit FTPS (port 990 with TLS session reuse and <code>/cache</code> auto-detection) and starts prints with live telemetry over MQTT TLS (port 8883).</li>
+                    <li style="margin-bottom: 8px;"><strong>Bambu Studio &amp; OrcaSlicer Desktop Handoff:</strong> One-click <strong>Bambu Studio</strong> (Flatpak or native binary) and <strong>OrcaSlicer</strong> launch with your sliced <code>.gcode.3mf</code> for instant Bambu Cloud printing, plus one-click export to <code>~/Downloads</code>.</li>
+                </ul>
 
                 <div class="code-container">
                     <div class="code-header">
@@ -1080,10 +1171,10 @@ orca-slicer \
                         </div>
                         <button class="btn-copy" onclick="copySnippet(this)">Copy</button>
                     </div>
-                    <pre><code># Set environment variables for local Bambu P1S / X1C / A1
+                    <pre><code># Optional CLI environment variables for local Bambu LAN mode
 export BAMBU_IP="192.168.1.150"
-export BAMBU_SERIAL="01P00A000000000"
-export BAMBU_ACCESS_CODE="12345678"  # 8-digit passcode from printer LCD screen
+export BAMBU_SERIAL="your-printer-serial"
+export BAMBU_ACCESS_CODE="12345678"  # 8-digit passcode from printer touchscreen
 
 # Query live status over LAN MQTT TLS (port 8883)
 vlm-print status</code></pre>
@@ -1092,7 +1183,7 @@ vlm-print status</code></pre>
                 <div class="callout warning">
                     <div class="callout-icon">⚠️</div>
                     <div class="callout-content">
-                        <strong>Security & Privacy:</strong> Operating in LAN Mode prevents printer telemetry, print files, and camera streams from being uploaded to external cloud servers.
+                        <strong>P2S / Newer Firmware Note:</strong> Direct LAN FTPS/MQTT print dispatch requires enabling <em>LAN Only Mode</em> + <em>Developer Mode</em> on the printer (with a USB drive/SD card inserted). When operating in standard Cloud mode, click <strong>Bambu Studio</strong> in the Studio header to open the sliced <code>.gcode.3mf</code> directly in Bambu Studio.
                     </div>
                 </div>
             </section>
@@ -1101,12 +1192,12 @@ vlm-print status</code></pre>
             <section id="web-studio">
                 <h2 class="section-title">Interactive Multimodal Web Studio</h2>
                 <p>
-                    The Web Studio provides a real-time, right-hand-optimized workstation designed for iterative mechanical design:
+                    Launch <code>vlm-print studio --port 8000</code> to open the full browser-based workstation:
                 </p>
                 <ul>
-                    <li style="margin-bottom: 8px;"><strong>Left 3D Viewport:</strong> Interactive Three.js WebGL solid visualizer with orbit controls, 256x256mm build plate grid, wireframe toggle, and a custom GLSL <strong>Overhang Heatmap Shader</strong> highlighting faces &gt; 45° in real time.</li>
-                    <li style="margin-bottom: 8px;"><strong>Right Conversational Pane:</strong> Modern chat interface with multiline input capsule, drag-and-drop sketch/image attachment, prompt pill suggestions, and live physical manifold badges.</li>
-                    <li style="margin-bottom: 8px;"><strong>Engine Settings Modal:</strong> Switch on the fly between the <strong>Offline Parametric CAD Engine</strong> (zero keys needed), <strong>Google Gemini 2.0 Flash</strong>, <strong>Anthropic Claude 3.5 Sonnet</strong>, or <strong>OpenAI GPT-4o</strong>.</li>
+                    <li style="margin-bottom: 8px;"><strong>Z-Up Three.js 3D Viewport:</strong> Interactive orbit camera on a 256×256 mm build plate grid with Solid Shaded, Wireframe, and world-space <strong>Overhang Heatmap</strong> modes, plus live watertightness and envelope dimension HUD.</li>
+                    <li style="margin-bottom: 8px;"><strong>Live Streaming Antigravity Chat (<code>/api/chat/stream</code> &amp; <code>/api/chat/cancel</code>):</strong> Real-time token streaming via Server-Sent Events with persistent multi-turn <code>--resume</code> memory, non-blocking viewport interaction, collapsible CAD JSON inspector, and an immediate red Stop button.</li>
+                    <li style="margin-bottom: 8px;"><strong>Configurable Print Settings &amp; Engine Switching:</strong> Full 2-column Bambu Print Settings modal plus live switching between <strong>Google Antigravity (<code>agy</code>)</strong>, <strong>Claude Code CLI</strong>, <strong>Gemini</strong>, <strong>Claude</strong>, <strong>OpenAI</strong>, and the <strong>Offline Parametric Engine</strong>.</li>
                 </ul>
             </section>
 
@@ -1152,79 +1243,6 @@ vlm-print status</code></pre>
                             </tr>
                         </tbody>
                     </table>
-                </div>
-            </section>
-
-            <!-- SECTION: Generative CAD Engine -->
-            <section id="generative-engine">
-                <h2 class="section-title">Generative CAD Feature Tree (Continuous Curves & Atomic 3D Operators)</h2>
-                <p>
-                    A static catalog of pre-baked parts is insufficient for organic forms, anatomical models, sculptures, or aerodynamic contours. Real CAD systems construct arbitrary 3D geometry from <strong>continuous 2D sketch curves and atomic generative 3D operators</strong>.
-                </p>
-                <p>
-                    The pipeline provides a first-class <code>GenerativeCADPlan</code> feature graph powered directly by OpenCASCADE and <code>build123d</code>, operating at this fundamental geometric layer:
-                </p>
-
-                <div class="grid-2">
-                    <div class="card">
-                        <div class="card-icon">🌀</div>
-                        <div class="card-title">Continuous B-Spline LOFT</div>
-                        <p class="card-desc">Skins smooth mathematical B-Rep surfaces across <em>N</em> arbitrary cross-sectional 2D sketches at variable elevations. Universal tool for birds, fuselages, hulls, and ergonomic grips.</p>
-                    </div>
-                    <div class="card">
-                        <div class="card-icon">🔄</div>
-                        <div class="card-title">Rotational REVOLVE</div>
-                        <p class="card-desc">Sweeps an arbitrary continuous 2D silhouette curve around an axis (360° or partial sector). Generates seamless curved vases, bottles, domes, axisymmetric nozzles, and cups.</p>
-                    </div>
-                    <div class="card">
-                        <div class="card-icon">〰️</div>
-                        <div class="card-title">3D Trajectory SWEEP</div>
-                        <p class="card-desc">Pushes an arbitrary 2D cross-section profile along an arbitrary 3D spline guide path. Constructs organic handles, curved ducts, horns, and continuous conduits.</p>
-                    </div>
-                    <div class="card">
-                        <div class="card-icon">📐</div>
-                        <div class="card-title">Continuous EXTRUDE & Cut</div>
-                        <p class="card-desc">Linear sweep of closed periodic spline profiles with draft angles, paired with automated planar cuts for guaranteed bed adhesion on Bambu textured PEI plates.</p>
-                    </div>
-                </div>
-
-                <h3 class="subsection-title">Example: Organic Bird Figurine Loft & Slicing</h3>
-                <p>How an organic bird figurine is modeled via transverse cross-section splines and compiled into an exact, watertight 3D solid:</p>
-
-                <div class="code-container">
-                    <div class="code-header">
-                        <div class="code-dots">
-                            <div class="code-dot dot-red"></div>
-                            <div class="code-dot dot-yellow"></div>
-                            <div class="code-dot dot-green"></div>
-                        </div>
-                        <button class="btn-copy" onclick="copySnippet(this)">Copy</button>
-                    </div>
-                    <pre><code># GenerativeCADPlan: Continuous Multi-Section Loft
-{
-  "part_name": "organic_bird_figurine",
-  "target_material": "PLA",
-  "features": [
-    {
-      "feature_id": "bird_sculpture",
-      "operation": "ORGANIC_SHAPE",
-      "boolean": "BASE",
-      "organic_type": "bird_figurine",
-      "organic_parameters": {
-        "height_mm": 80.0,
-        "wingspan_mm": 70.0,
-        "has_base": true
-      }
-    }
-  ]
-}</code></pre>
-                </div>
-
-                <div class="callout tip">
-                    <div class="callout-icon">💡</div>
-                    <div class="callout-content">
-                        <strong>Mathematically Watertight:</strong> Because lofts and revolves are computed directly by the OpenCASCADE B-Rep geometric kernel, the output mesh has 0 non-manifold edges, 0 zero-area faces, and guaranteed 2-manifold boundary volume. OrcaSlicer slices it with organic tree supports in seconds.
-                    </div>
                 </div>
             </section>
 
