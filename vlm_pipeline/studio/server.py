@@ -11,7 +11,7 @@ from typing import List, Dict, Any, Optional
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from vlm_pipeline.config import config
@@ -25,6 +25,7 @@ from vlm_pipeline.models.print_settings import PrintSettings, FILAMENT_PRESETS, 
 from vlm_pipeline.bambu.controller import BambuPrinterController
 from vlm_pipeline.bambu.discovery import BambuDiscoveryService
 from vlm_pipeline.vision.vlm_client import VLMClient
+from vlm_pipeline.vision.agy_stream import AntigravityStreamBridge
 
 
 app = FastAPI(title="Bambu VLM 3D Studio")
@@ -130,6 +131,7 @@ if cad_dir.exists():
             "stl_size_bytes": latest_stl.stat().st_size,
         }
 vlm_client = VLMClient()
+agy_bridge = AntigravityStreamBridge(state_file=SESSION_DIR / "agy_conversation_id.txt")
 slicer = HeadlessSlicer()
 bambu = BambuPrinterController(cloud_session_file=SESSION_DIR / "bambu_cloud_session.json")
 if bambu.cloud.is_authenticated:
@@ -205,7 +207,8 @@ async def update_settings(req: SettingsUpdate):
 
 @app.post("/api/reset")
 async def reset_session():
-    """Resets session state so the user can generate a brand new CAD model."""
+    """Resets session state and Antigravity conversation memory for a brand new design."""
+    agy_bridge.reset()
     state.assembly_plan = None
     state.image_path = None
     state.chat_history = []
@@ -463,6 +466,228 @@ Current Design AST (compact):
         )
 
 
+def _build_interactive_agy_prompt(user_msg: str, mode: str, is_first_turn: bool) -> str:
+    """Builds a clean conversational + optional CAD-JSON prompt (zero hardcoded examples or canned prose)."""
+    mode_map = {
+        "generative": "FREEFORM ORGANIC (explicit 3D LOFT/REVOLVE/SWEEP/EXTRUDE features + optional surface_modifier)",
+        "assembly": "PRECISION MECHANICAL (AssemblyPlan catalog components + CSG operations + optional surface_modifier)",
+        "hybrid": "HYBRID (explicit 3D freeform features anchored to a flat Z=0 base + optional surface_modifier)",
+    }
+    mode_desc = mode_map.get(mode, mode_map["generative"])
+    compact_ast = (
+        state.assembly_plan.model_dump_json(exclude_defaults=True)
+        if state.assembly_plan is not None and hasattr(state.assembly_plan, "model_dump_json")
+        else None
+    )
+
+    if is_first_turn:
+        preamble = (
+            "IMPORTANT: DO NOT USE ANY TOOLS, BASH COMMANDS, OR FILE OPERATIONS. REPLY DIRECTLY IN CHAT.\n\n"
+            "You are an interactive Computational CAD Assistant collaborating directly with the user inside Bambu VLM Studio.\n"
+            "COMMUNICATION RULES:\n"
+            "1. Talk naturally, concisely, and interactively: answer questions, discuss printability/design choices, explain your changes, or ask clarifying questions when the request is ambiguous.\n"
+            "2. If the user is only asking a question or discussing ideas without asking to create/change the 3D geometry, reply in plain text/markdown ONLY (do NOT include a cad-json block).\n"
+            "3. When creating or modifying 3D geometry, write a brief natural response AND include ONE fenced ```cad-json block containing ONLY valid JSON:\n"
+            "   - GenerativeCADPlan: {\"part_name\": str, \"description\": str, \"target_material\": \"PLA\", \"features\": [{\"feature_id\": str, \"operation\": \"LOFT\"|\"REVOLVE\"|\"SWEEP\"|\"EXTRUDE\"|\"PLANE_CUT\", \"boolean\": \"BASE\"|\"UNION\"|\"DIFFERENCE\"|\"INTERSECT\", \"ruled\": bool, \"mirror_y\": bool, \"profiles\": [{\"origin\": [x,y,z], \"normal\": [nx,ny,nz], \"x_dir\": [xx,xy,xz], \"shape\": \"ellipse\"|\"circle\"|\"rounded_rect\"|\"spline\"|\"polygon\", \"parameters\": {...}}]}], \"surface_modifier\": null|{...}}\n"
+            "   - NEVER use hardcoded `ORGANIC_SHAPE` shortcuts.\n"
+            "   - Procedural surface/lattice skins (`voronoi`, `gyroid`, `schwarz_p`, `diamond`, or `none`): use `surface_modifier` (`pattern`, `cell_size_mm`, `strut_thickness_mm` >= 1.2, `shell_thickness_mm`, `solid_core`, `preserve_base_mm`, `preserve_thin_mm`).\n"
+            "   - FAST PATCH: If ONLY changing/adding/removing `surface_modifier` on the existing model, emit ONLY `{\"surface_modifier\": {...}}` inside ```cad-json without re-emitting unchanged features.\n"
+            "   - Build volume: 256x256x256 mm, resting on Z=0, minimum wall/strut >= 1.2 mm, seamless junctions with attached sub-features seated inside their parent volume.\n"
+        )
+        ctx = f"\n[Current Active CAD AST (compact)]:\n{compact_ast}\n" if compact_ast else "\n[Current Active CAD AST]: None (empty viewport)\n"
+        return f"{preamble}{ctx}\n[Active Modeling Mode]: {mode_desc}\n[User Message]: {user_msg}"
+
+    # Resumed turn: keep prompt lean so Antigravity uses native conversation memory + prompt caching
+    parts = [f"[Active Modeling Mode]: {mode_desc}"]
+    if compact_ast:
+        parts.append(f"[Current Active CAD AST (compact)]: {compact_ast}")
+    parts.append(f"[User Message]: {user_msg}")
+    parts.append(
+        "(Remember: reply naturally without using tools. Include a ```cad-json block ONLY if creating or modifying the 3D model, or {\"surface_modifier\": {...}} for surface skin edits.)"
+    )
+    return "\n\n".join(parts)
+
+
+def _extract_cad_block(full_text: str) -> tuple[str, Optional[Dict[str, Any]], Optional[str]]:
+    """Separates conversational prose from an optional ```cad-json / ```json CAD block."""
+    pattern = re.compile(r"```(?:cad-json|json)\s*([\s\S]*?)```", re.IGNORECASE)
+    matches = list(pattern.finditer(full_text))
+    for m in reversed(matches):
+        raw_json = m.group(1).strip()
+        try:
+            parsed = json.loads(raw_json)
+            if isinstance(parsed, dict) and any(k in parsed for k in ("features", "components", "surface_modifier")):
+                prose = (full_text[:m.start()] + full_text[m.end():]).strip()
+                return prose, parsed, raw_json
+        except Exception:
+            continue
+
+    # Fallback: if entire response is raw JSON without fences
+    stripped = full_text.strip()
+    if stripped.startswith("{") and stripped.endswith("}"):
+        try:
+            parsed = json.loads(stripped)
+            if isinstance(parsed, dict) and any(k in parsed for k in ("features", "components", "surface_modifier")):
+                return "", parsed, stripped
+        except Exception:
+            pass
+
+    return full_text.strip(), None, None
+
+
+def _apply_plan_dict_and_compile(plan_dict: Dict[str, Any]) -> Dict[str, Any]:
+    """Validates a full plan or surface_modifier patch, compiles to STL/STEP, and audits mesh."""
+    from vlm_pipeline.workflow.schema import GenerativeCADPlan, SurfaceModifier
+
+    if "features" in plan_dict:
+        state.assembly_plan = GenerativeCADPlan(**plan_dict)
+    elif "components" in plan_dict:
+        state.assembly_plan = AssemblyPlan(**plan_dict)
+    elif "surface_modifier" in plan_dict:
+        if state.assembly_plan is None:
+            raise ValueError("Cannot apply surface_modifier: no base 3D model is loaded yet.")
+        sm_raw = plan_dict["surface_modifier"]
+        state.assembly_plan.surface_modifier = SurfaceModifier(**sm_raw) if isinstance(sm_raw, dict) else None
+    else:
+        raise ValueError("CAD JSON must contain 'features', 'components', or 'surface_modifier'.")
+
+    _save_active_plan()
+    cad_outputs = AssemblyCompiler.compile_to_cad(state.assembly_plan, SESSION_DIR / "cad")
+    state.stl_path = cad_outputs["stl"]
+    state.step_path = cad_outputs["step"]
+    state.sliced_3mf_path = None  # Geometry changed -> invalidate previous slice
+
+    audit = FallbackMeshEngine.audit_stl(state.stl_path)
+    state.telemetry = {
+        "part_name": getattr(state.assembly_plan, "part_name", "model"),
+        "is_watertight": audit.is_watertight,
+        "non_manifold_edges": audit.non_manifold_edges,
+        "overhang_faces": audit.overhang_faces_exceeding_threshold,
+        "is_sliced": False,
+        "slicer_status": "Not Sliced",
+        "slicer_available": slicer.is_available(),
+        "estimated_time_minutes": 0.0,
+        "filament_used_grams": 0.0,
+        "surface_pattern": (
+            state.assembly_plan.surface_modifier.pattern
+            if getattr(state.assembly_plan, "surface_modifier", None)
+            else "none"
+        ),
+        "step_size_bytes": state.step_path.stat().st_size if (state.step_path and state.step_path.exists()) else 0,
+        "stl_size_bytes": state.stl_path.stat().st_size if (state.stl_path and state.stl_path.exists()) else 0,
+    }
+    return state.telemetry
+
+
+@app.post("/api/chat/cancel")
+async def cancel_active_chat():
+    """Immediately cancels any running Antigravity turn."""
+    was_running = agy_bridge.cancel()
+    return {"status": "cancelled" if was_running else "idle", "cancelled": was_running}
+
+
+@app.post("/api/chat/stream")
+def chat_stream(req: ChatRequest):
+    """Real-time SSE streaming conversational chat with persistent Antigravity memory and live CAD compilation."""
+    user_msg = req.message.strip()
+    if not user_msg and not state.image_path:
+        raise HTTPException(status_code=400, detail="Please provide a message or upload an image.")
+
+    state.chat_history.append({"role": "user", "content": user_msg})
+
+    def sse(event_obj: Dict[str, Any]) -> str:
+        return f"data: {json.dumps(event_obj)}\n\n"
+
+    def event_generator():
+        provider = (vlm_client.provider or "antigravity").lower()
+
+        # Non-Antigravity providers fall back to standard request wrapped in SSE events
+        if provider not in ("antigravity", "agy", "antigravity-cli"):
+            yield sse({"type": "status", "message": f"Running {provider.upper()}..."})
+            resp = chat_iterate(req)
+            if isinstance(resp, JSONResponse):
+                body = json.loads(resp.body.decode("utf-8"))
+                yield sse({"type": "error", "message": body.get("detail") or body.get("reply") or "Failed"})
+                return
+            yield sse({"type": "delta", "text": resp.get("reply", "")})
+            yield sse({
+                "type": "cad_updated",
+                "telemetry": resp.get("telemetry", {}),
+                "stl_url": "/api/model.stl",
+                "has_sliced_3mf": resp.get("has_sliced_3mf", False),
+            })
+            yield sse({"type": "done", "reply": resp.get("reply", ""), "updated_cad": True})
+            return
+
+        is_first_turn = agy_bridge.conversation_id is None
+        prompt = _build_interactive_agy_prompt(user_msg, req.mode, is_first_turn=is_first_turn)
+
+        full_response = ""
+        duration_sec = 0.0
+
+        for ev in agy_bridge.stream_turn(prompt=prompt, model=vlm_client.model):
+            etype = ev.get("type")
+            if etype in ("init", "status", "delta"):
+                yield sse(ev)
+            elif etype == "cancelled":
+                yield sse(ev)
+                return
+            elif etype == "error":
+                yield sse(ev)
+                return
+            elif etype == "result":
+                full_response = ev.get("response", "")
+                duration_sec = float(ev.get("duration_seconds", 0.0) or 0.0)
+
+        prose, cad_dict, raw_json = _extract_cad_block(full_response)
+        updated_cad = False
+
+        if cad_dict is not None:
+            yield sse({"type": "status", "message": "Compiling 3D CAD geometry..."})
+            try:
+                telemetry = _apply_plan_dict_and_compile(cad_dict)
+                updated_cad = True
+                yield sse({
+                    "type": "cad_updated",
+                    "telemetry": telemetry,
+                    "stl_url": "/api/model.stl",
+                    "has_sliced_3mf": False,
+                    "has_step": bool(state.step_path and state.step_path.exists()),
+                    "cad_json": raw_json,
+                })
+            except Exception as compile_err:
+                import traceback
+                traceback.print_exc()
+                yield sse({
+                    "type": "compile_error",
+                    "message": f"CAD compilation failed: {compile_err}",
+                    "cad_json": raw_json,
+                })
+
+        final_reply = prose if prose else (
+            f"Compiled **{state.telemetry.get('part_name', 'model')}**." if updated_cad else full_response.strip()
+        )
+        state.chat_history.append({"role": "assistant", "content": final_reply})
+        yield sse({
+            "type": "done",
+            "reply": final_reply,
+            "conversation_id": agy_bridge.conversation_id,
+            "duration_seconds": round(duration_sec, 1),
+            "updated_cad": updated_cad,
+            "cad_json": raw_json,
+        })
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @app.get("/api/session")
 async def get_session_state():
     """Returns real current session state, loaded model telemetry, slicer availability, and active PrintSettings."""
@@ -477,6 +702,7 @@ async def get_session_state():
         "part_name": state.telemetry.get("part_name") if has_stl else None,
         "slicer_available": slicer_available,
         "slicer_bin": slicer.slicer_bin if slicer_available else None,
+        "conversation_id": agy_bridge.conversation_id,
         "telemetry": state.telemetry if has_stl else {},
         "print_settings": state.print_settings.model_dump(),
     }
