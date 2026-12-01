@@ -100,6 +100,28 @@
             align-items: center;
             gap: 8px;
             color: var(--text-secondary);
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .printer-pill:hover {
+            background: rgba(255, 255, 255, 0.08);
+            border-color: var(--border-active);
+            color: var(--text-primary);
+        }
+        .discovered-printer-card {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border-subtle);
+            border-radius: 10px;
+            padding: 10px 12px;
+            cursor: pointer;
+            transition: all 0.15s;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        .discovered-printer-card:hover {
+            border-color: var(--accent-primary);
+            background: rgba(34, 197, 94, 0.08);
         }
 
         .engine-pill {
@@ -641,12 +663,12 @@
 
         <div class="header-actions">
             <div class="engine-pill" id="enginePill" onclick="openSettingsModal()" title="Click to configure AI / CAD Engine">
-                <div class="status-dot" id="engineDot" style="background: #a855f7; box-shadow: 0 0 8px #a855f7;"></div>
-                <span id="engineLabel">Engine: Antigravity (Local Agent)</span>
+                <div class="status-dot" id="engineDot" style="background: #64748b; box-shadow: none;"></div>
+                <span id="engineLabel">Engine: Loading...</span>
             </div>
-            <div class="printer-pill">
-                <div class="status-dot"></div>
-                <span id="printerState">Bambu P1S: Ready (LAN)</span>
+            <div class="printer-pill" id="printerPill" onclick="openPrinterModal()" title="Click to inspect discovered LAN printers & configure Access Code">
+                <div class="status-dot" id="printerDot" style="background: #64748b; box-shadow: none;"></div>
+                <span id="printerState">Printer: Scanning LAN...</span>
             </div>
             <button class="btn-action-ghost" onclick="resetDesign()" title="Start New Design / Clear Session">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M3 21v-5h5"/></svg>
@@ -660,13 +682,13 @@
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
                 .STEP
             </a>
-            <button class="btn-action-ghost" id="btnSlice" onclick="triggerSlice()" title="Generate G-code Toolpaths via OrcaSlicer">
+            <button class="btn-action-ghost" id="btnSlice" onclick="triggerSlice()" title="Generate G-code Toolpaths via Slicer CLI">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
                 Slice Model
             </button>
-            <button class="btn-print" id="btnPrintP1S" onclick="dispatchToBambu()">
+            <button class="btn-print" id="btnPrint" onclick="dispatchToBambu()" disabled style="opacity: 0.4;">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>
-                Print on P1S
+                <span id="btnPrintLabel">Print</span>
             </button>
         </div>
     </header>
@@ -676,13 +698,13 @@
         <div class="viewport-section">
             <div class="viewport-hud">
                 <div class="hud-header">B-Rep Solid Inspection</div>
-                <div class="hud-title" id="hudTitle">No component loaded</div>
+                <div class="hud-title" id="hudTitle">Loading...</div>
                 <div class="hud-stat">
                     <span class="hud-stat-label">Envelope Dimensions</span>
                     <span class="hud-stat-value" id="hudDims">--</span>
                 </div>
                 <div class="hud-stat">
-                    <span class="hud-stat-label">Bambu P1S Print Time</span>
+                    <span class="hud-stat-label" id="hudTimeLabel">Est. Print Time</span>
                     <span class="hud-stat-value" id="hudTime">--</span>
                 </div>
                 <div class="hud-stat">
@@ -691,17 +713,17 @@
                 </div>
                 <div class="hud-stat">
                     <span class="hud-stat-label">Slicer Engine</span>
-                    <span class="hud-stat-value" id="hudSlicer" style="color: #4ade80;">OrcaSlicer (Real G-code)</span>
+                    <span class="hud-stat-value" id="hudSlicer" style="color: var(--text-secondary);">Checking...</span>
                 </div>
                 <div class="hud-stat">
                     <span class="hud-stat-label">Watertight Boundary</span>
-                    <span class="hud-stat-value" id="hudManifold" style="color: #4ade80;">100% Manifold</span>
+                    <span class="hud-stat-value" id="hudManifold" style="color: var(--text-secondary);">--</span>
                 </div>
             </div>
 
             <div class="loading-curtain" id="loadingCurtain">
                 <div class="spinner-ring"></div>
-                <div style="font-size: 13.5px; font-weight: 500; color: #fff;" id="loadingMsg">Synthesizing CAD & Slicing...</div>
+                <div style="font-size: 13.5px; font-weight: 500; color: #fff;" id="loadingMsg">Synthesizing CAD...</div>
             </div>
 
             <canvas id="canvas3d"></canvas>
@@ -721,7 +743,7 @@
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
                     Multimodal Iteration Chat
                 </div>
-                <div class="brand-badge">Bambu P1S Profile</div>
+                <div class="brand-badge" id="printerProfileBadge">Detecting Printer...</div>
             </div>
 
             <div class="chat-stream" id="chatStream">
@@ -813,10 +835,259 @@
         </div>
     </div>
 
+    <!-- Printer Discovery & Configuration Modal -->
+    <div class="modal-overlay" id="printerModal" onclick="if(event.target===this)closePrinterModal()">
+        <div class="modal-card">
+            <div class="modal-header">
+                <div class="modal-title">LAN Printer Discovery & Connection</div>
+                <button class="modal-close" onclick="closePrinterModal()">✕</button>
+            </div>
+            <div class="form-group">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <label class="form-label">Discovered on Local Network (SSDP)</label>
+                    <button class="btn-action-ghost" style="padding: 3px 8px; font-size: 11px;" onclick="refreshPrinterStatus(true)">Rescan LAN</button>
+                </div>
+                <div id="discoveredPrintersList" style="display: flex; flex-direction: column; gap: 8px; margin-top: 4px;">
+                    <span style="font-size: 12px; color: var(--text-muted);">Scanning local network...</span>
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="form-label">Printer Model</label>
+                <input type="text" class="form-input" id="printerModelInput" placeholder="Auto-filled from SSDP (e.g. Bambu Lab P2S)">
+            </div>
+            <div class="form-group">
+                <label class="form-label">Printer IP Address</label>
+                <input type="text" class="form-input" id="printerIpInput" placeholder="e.g. 192.168.1.171">
+            </div>
+            <div class="form-group">
+                <label class="form-label">Printer Serial Number</label>
+                <input type="text" class="form-input" id="printerSerialInput" placeholder="e.g. 22E8AJ5B2900663">
+            </div>
+            <div class="form-group">
+                <label class="form-label">LAN Access Code (8 digits from Printer Screen)</label>
+                <input type="password" class="form-input" id="printerAccessCodeInput" placeholder="Enter 8-digit LAN Access Code...">
+                <span id="printerModalHint" style="font-size: 11px; color: var(--text-muted);">Required for local FTPS/MQTT print dispatch & live telemetry.</span>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-action-ghost" onclick="closePrinterModal()">Close</button>
+                <button class="btn-print" onclick="savePrinterConfig()">Connect & Verify</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         let currentMode = 'shaded';
         let loadedMesh = null;
         let attachedFile = null;
+        let activeEngineName = "Loading...";
+        let activePrinterInfo = null;
+        let printerIsOnline = false;
+        let hasSliced3mf = false;
+        let slicerAvailable = false;
+
+        function syncPrintButton() {
+            const btn = document.getElementById("btnPrint");
+            const label = document.getElementById("btnPrintLabel");
+            const modelName = activePrinterInfo && activePrinterInfo.model_name ? activePrinterInfo.model_name : null;
+
+            if (modelName) {
+                label.innerText = `Print on ${modelName.replace("Bambu Lab ", "")}`;
+            } else {
+                label.innerText = "Print";
+            }
+
+            const canPrint = hasSliced3mf && printerIsOnline;
+            btn.disabled = !canPrint;
+            btn.style.opacity = canPrint ? "1" : "0.4";
+            if (!printerIsOnline) {
+                btn.title = modelName ? `${modelName} not connected (click printer badge to connect)` : "No printer connected";
+            } else if (!hasSliced3mf) {
+                btn.title = "Click 'Slice Model' first to generate 3MF toolpaths";
+            } else {
+                btn.title = `Send sliced 3MF directly to ${modelName || 'printer'}`;
+            }
+        }
+
+        function applyTelemetryToHUD(telemetry, slicerAvail, hasSliced) {
+            slicerAvailable = Boolean(slicerAvail);
+            hasSliced3mf = Boolean(hasSliced);
+
+            const hudTitle = document.getElementById("hudTitle");
+            const hudTime = document.getElementById("hudTime");
+            const hudWeight = document.getElementById("hudWeight");
+            const hudSlicer = document.getElementById("hudSlicer");
+            const hudManifold = document.getElementById("hudManifold");
+
+            if (telemetry && telemetry.part_name) {
+                hudTitle.innerText = telemetry.part_name;
+            }
+
+            if (hasSliced3mf && telemetry) {
+                hudSlicer.innerText = telemetry.slicer_status || "Sliced (3MF Ready)";
+                hudSlicer.style.color = "#4ade80";
+                hudTime.innerText = `${Number(telemetry.estimated_time_minutes || 0).toFixed(1)} mins`;
+                hudWeight.innerText = `${Number(telemetry.filament_used_grams || 0).toFixed(1)} g`;
+            } else if (slicerAvailable) {
+                hudSlicer.innerText = "OrcaSlicer Ready (Not Sliced)";
+                hudSlicer.style.color = "#38bdf8";
+                hudTime.innerText = "Not Sliced";
+                hudWeight.innerText = "--";
+            } else {
+                hudSlicer.innerText = "Slicer CLI Not Installed";
+                hudSlicer.style.color = "#ef4444";
+                hudTime.innerText = "--";
+                hudWeight.innerText = "--";
+            }
+
+            if (telemetry && typeof telemetry.is_watertight === "boolean") {
+                if (telemetry.is_watertight) {
+                    hudManifold.innerText = `Watertight (${telemetry.non_manifold_edges || 0} errors)`;
+                    hudManifold.style.color = "#4ade80";
+                } else {
+                    hudManifold.innerText = `Non-Manifold (${telemetry.non_manifold_edges ?? '?'} edges)`;
+                    hudManifold.style.color = "#ef4444";
+                }
+            } else {
+                hudManifold.innerText = "--";
+                hudManifold.style.color = "var(--text-secondary)";
+            }
+
+            syncPrintButton();
+        }
+
+        // Live Printer Discovery & Status
+        async function refreshPrinterStatus(rescan = false) {
+            const stateEl = document.getElementById("printerState");
+            const dotEl = document.getElementById("printerDot");
+            const badgeEl = document.getElementById("printerProfileBadge");
+            const timeLabelEl = document.getElementById("hudTimeLabel");
+            const listEl = document.getElementById("discoveredPrintersList");
+
+            if (rescan) {
+                stateEl.innerText = "Printer: Scanning LAN...";
+                dotEl.style.background = "#64748b";
+                dotEl.style.boxShadow = "none";
+            }
+
+            try {
+                const res = await fetch(`/api/printer-status?rescan=${rescan ? "true" : "false"}`);
+                const data = await res.json();
+
+                activePrinterInfo = data.active_printer || null;
+                printerIsOnline = Boolean(data.online);
+
+                const discovered = data.discovered_printers || [];
+                if (listEl) {
+                    if (discovered.length === 0) {
+                        listEl.innerHTML = `<span style="font-size: 12px; color: var(--text-muted);">No Bambu Lab printers detected on LAN via SSDP. Ensure printer is powered on and on the same subnet.</span>`;
+                    } else {
+                        listEl.innerHTML = discovered.map(p => `
+                            <div class="discovered-printer-card" onclick="selectDiscoveredPrinter('${p.ip}', '${p.serial}', '${p.model_name}')">
+                                <div style="display:flex; justify-content:space-between; align-items:center;">
+                                    <strong style="font-size: 13px; color: #fff;">${p.model_name} ${p.name ? '(' + p.name + ')' : ''}</strong>
+                                    <span style="font-size: 11px; font-family: var(--font-mono); color: #38bdf8;">${p.ip}</span>
+                                </div>
+                                <div style="font-size: 11px; color: var(--text-secondary); font-family: var(--font-mono);">
+                                    SN: ${p.serial || '—'} • Mode: ${p.connect_mode || 'unknown'} • FW: ${p.firmware || '—'}
+                                </div>
+                            </div>
+                        `).join("");
+                    }
+                }
+
+                if (activePrinterInfo) {
+                    const shortName = activePrinterInfo.model_name || "Bambu Printer";
+                    const nick = activePrinterInfo.name ? ` (${activePrinterInfo.name})` : "";
+                    badgeEl.innerText = `${shortName} Profile`;
+                    timeLabelEl.innerText = `${shortName} Print Time`;
+
+                    if (document.getElementById("printerIpInput") && !document.getElementById("printerIpInput").value) {
+                        document.getElementById("printerIpInput").value = activePrinterInfo.ip || "";
+                        document.getElementById("printerSerialInput").value = activePrinterInfo.serial || "";
+                        document.getElementById("printerModelInput").value = activePrinterInfo.model_name || "";
+                    }
+
+                    if (data.state === "ONLINE") {
+                        const gstate = (data.mqtt && data.mqtt.gcode_state) ? data.mqtt.gcode_state : "ONLINE";
+                        stateEl.innerText = `${shortName}${nick}: ${gstate}`;
+                        dotEl.style.background = "#22c55e";
+                        dotEl.style.boxShadow = "0 0 8px #22c55e";
+                    } else if (data.state === "DISCOVERED") {
+                        const modeTag = activePrinterInfo.connect_mode === "cloud" ? "Cloud Mode • Needs Access Code" : "LAN Discovered • Needs Access Code";
+                        stateEl.innerText = `${shortName}${nick}: ${modeTag}`;
+                        dotEl.style.background = "#f59e0b";
+                        dotEl.style.boxShadow = "0 0 8px #f59e0b";
+                    } else {
+                        stateEl.innerText = `${shortName}${nick}: Offline`;
+                        dotEl.style.background = "#ef4444";
+                        dotEl.style.boxShadow = "0 0 8px #ef4444";
+                    }
+                } else {
+                    badgeEl.innerText = "No Printer Profile";
+                    timeLabelEl.innerText = "Est. Print Time";
+                    stateEl.innerText = "No Printer Found (LAN)";
+                    dotEl.style.background = "#64748b";
+                    dotEl.style.boxShadow = "none";
+                }
+
+                const hintEl = document.getElementById("printerModalHint");
+                if (hintEl && data.message) {
+                    hintEl.innerText = data.message;
+                }
+
+                syncPrintButton();
+            } catch (e) {
+                stateEl.innerText = "Printer Status: Unavailable";
+                dotEl.style.background = "#ef4444";
+                dotEl.style.boxShadow = "none";
+                console.error("Failed to fetch printer status:", e);
+            }
+        }
+
+        function openPrinterModal() {
+            document.getElementById("printerModal").style.display = "flex";
+            refreshPrinterStatus(true);
+        }
+
+        function closePrinterModal() {
+            document.getElementById("printerModal").style.display = "none";
+        }
+
+        function selectDiscoveredPrinter(ip, serial, modelName) {
+            document.getElementById("printerIpInput").value = ip;
+            document.getElementById("printerSerialInput").value = serial;
+            document.getElementById("printerModelInput").value = modelName;
+            document.getElementById("printerAccessCodeInput").focus();
+        }
+
+        async function savePrinterConfig() {
+            const ip = document.getElementById("printerIpInput").value.trim();
+            const serial = document.getElementById("printerSerialInput").value.trim();
+            const accessCode = document.getElementById("printerAccessCodeInput").value.trim();
+            const modelName = document.getElementById("printerModelInput").value.trim();
+
+            if (!ip || !serial) {
+                alert("Please select a discovered printer or enter IP and Serial Number.");
+                return;
+            }
+            try {
+                const res = await fetch("/api/printer-config", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ ip, serial, access_code: accessCode, model_name: modelName })
+                });
+                const data = await res.json();
+                await refreshPrinterStatus(false);
+                if (data.online) {
+                    closePrinterModal();
+                    appendBubble("assistant", `🖨️ Connected to **${data.active_printer.model_name}** at \`${ip}\` (${data.message}).`);
+                } else {
+                    alert(`Saved printer config, status: ${data.message || data.state}`);
+                }
+            } catch (e) {
+                alert("Failed to update printer config: " + e.message);
+            }
+        }
 
         // Engine Settings Functions
         async function loadSettings() {
@@ -828,27 +1099,33 @@
                 const dot = document.getElementById("engineDot");
 
                 if (provider === "antigravity" || provider === "agy") {
+                    activeEngineName = "Antigravity (Local Agent)";
                     label.innerText = "Engine: Antigravity (Local Agent)";
                     dot.style.background = "#a855f7";
                     dot.style.boxShadow = "0 0 8px #a855f7";
                 } else if (provider === "claude-cli") {
+                    activeEngineName = "Claude Code CLI";
                     label.innerText = "Engine: Claude Code CLI";
                     dot.style.background = "#f97316";
                     dot.style.boxShadow = "0 0 8px #f97316";
                 } else if (provider === "offline") {
+                    activeEngineName = "Offline CAD";
                     label.innerText = "Engine: Offline CAD";
                     dot.style.background = "#38bdf8";
                     dot.style.boxShadow = "0 0 8px #38bdf8";
                 } else if (provider === "gemini") {
-                    label.innerText = `Engine: Gemini (${data.has_api_key ? 'Connected' : 'No Key'})`;
+                    activeEngineName = `Gemini (${data.has_api_key ? 'Connected' : 'No Key'})`;
+                    label.innerText = `Engine: ${activeEngineName}`;
                     dot.style.background = data.has_api_key ? "#4ade80" : "#f59e0b";
                     dot.style.boxShadow = data.has_api_key ? "0 0 8px #4ade80" : "0 0 8px #f59e0b";
                 } else if (provider === "anthropic") {
-                    label.innerText = `Engine: Claude (${data.has_api_key ? 'Connected' : 'No Key'})`;
+                    activeEngineName = `Claude (${data.has_api_key ? 'Connected' : 'No Key'})`;
+                    label.innerText = `Engine: ${activeEngineName}`;
                     dot.style.background = data.has_api_key ? "#4ade80" : "#f59e0b";
                     dot.style.boxShadow = data.has_api_key ? "0 0 8px #4ade80" : "0 0 8px #f59e0b";
                 } else if (provider === "openai") {
-                    label.innerText = `Engine: GPT-4o (${data.has_api_key ? 'Connected' : 'No Key'})`;
+                    activeEngineName = `GPT-4o (${data.has_api_key ? 'Connected' : 'No Key'})`;
+                    label.innerText = `Engine: ${activeEngineName}`;
                     dot.style.background = data.has_api_key ? "#4ade80" : "#f59e0b";
                     dot.style.boxShadow = data.has_api_key ? "0 0 8px #4ade80" : "0 0 8px #f59e0b";
                 }
@@ -856,6 +1133,7 @@
                 document.getElementById("providerSelect").value = provider;
                 onProviderChange();
             } catch (e) {
+                document.getElementById("engineLabel").innerText = "Engine: Unavailable";
                 console.error("Failed to load settings:", e);
             }
         }
@@ -927,16 +1205,19 @@
             try {
                 const res = await fetch("/api/slice", { method: "POST" });
                 const data = await res.json();
-                if (data.is_sliced) {
-                    const statSlicing = document.getElementById("statSlicing");
-                    if (statSlicing) statSlicing.innerText = "Ready (3MF)";
-                    const statPrintTime = document.getElementById("statPrintTime");
-                    if (statPrintTime) statPrintTime.innerText = data.estimated_time_minutes.toFixed(1) + "m";
-                    const statFilament = document.getElementById("statFilament");
-                    if (statFilament) statFilament.innerText = data.filament_used_grams.toFixed(1) + "g";
-                    appendBubble("assistant", `⚡ **Sliced for Bambu P1S**: ${data.estimated_time_minutes.toFixed(1)} min print time, ${data.filament_used_grams.toFixed(1)}g filament.`);
+                if (res.ok && data.is_sliced) {
+                    hasSliced3mf = true;
+                    document.getElementById("hudSlicer").innerText = data.slicer_status || "Sliced (3MF Ready)";
+                    document.getElementById("hudSlicer").style.color = "#4ade80";
+                    document.getElementById("hudTime").innerText = `${Number(data.estimated_time_minutes).toFixed(1)} mins`;
+                    document.getElementById("hudWeight").innerText = `${Number(data.filament_used_grams).toFixed(1)} g`;
+                    syncPrintButton();
+                    appendBubble("assistant", `⚡ **Sliced for ${data.printer_label || 'Printer'}**: ${Number(data.estimated_time_minutes).toFixed(1)} min print time, ${Number(data.filament_used_grams).toFixed(1)}g filament.`);
                 } else {
-                    appendBubble("assistant", `⚠️ Slicing failed: ${data.slicer_status || "OrcaSlicer error"}`);
+                    const errMsg = data.detail || data.error_detail || data.slicer_status || "Slicing error";
+                    document.getElementById("hudSlicer").innerText = "Slicing Failed";
+                    document.getElementById("hudSlicer").style.color = "#ef4444";
+                    appendBubble("assistant", `⚠️ Slicing failed: ${errMsg}`);
                 }
             } catch (err) {
                 appendBubble("assistant", `⚠️ Network error slicing model: ${err.message}`);
@@ -964,30 +1245,23 @@
                     loadedMesh = null;
                 }
 
-                // 2. Clear HUD & Telemetry
-                const hudPartName = document.getElementById("hudPartName");
-                if (hudPartName) hudPartName.innerText = "Ready for Design";
-                const hudFaces = document.getElementById("hudFaces");
-                if (hudFaces) hudFaces.innerText = "0";
-                const hudVertices = document.getElementById("hudVertices");
-                if (hudVertices) hudVertices.innerText = "0";
-                const hudEnvelope = document.getElementById("hudEnvelope");
-                if (hudEnvelope) hudEnvelope.innerText = "0 × 0 × 0 mm";
-                const statWatertight = document.getElementById("statWatertight");
-                if (statWatertight) statWatertight.innerText = "Ready";
-                const statPrintTime = document.getElementById("statPrintTime");
-                if (statPrintTime) statPrintTime.innerText = "—";
-                const statFilament = document.getElementById("statFilament");
-                if (statFilament) statFilament.innerText = "—";
+                // 2. Clear real HUD elements
+                hasSliced3mf = false;
+                document.getElementById("hudTitle").innerText = "No model loaded";
+                document.getElementById("hudDims").innerText = "--";
+                document.getElementById("hudTime").innerText = "--";
+                document.getElementById("hudWeight").innerText = "--";
+                document.getElementById("hudManifold").innerText = "--";
+                document.getElementById("hudManifold").style.color = "var(--text-secondary)";
+                applyTelemetryToHUD({}, slicerAvailable, false);
 
                 // 3. Reset Chat Stream
                 document.getElementById("chatStream").innerHTML = `
                     <div class="msg-row">
                         <div class="avatar assistant">✦</div>
                         <div class="bubble assistant">
-                            <strong>Session reset.</strong> Connected to <strong>Antigravity AI</strong>.<br>
-                            What component or botanical design would you like to synthesize?<br>
-                            Click a template below or type your description:
+                            <strong>Session reset.</strong> Active engine: <strong>${activeEngineName}</strong>.<br>
+                            Describe what you want to design or attach a reference image below:
                             <div class="suggestions-row">
                                 <div class="suggestion-chip" onclick="applySuggestion('Design a blooming rose flower 60mm diameter and 40mm height')">🌹 Blooming Rose</div>
                                 <div class="suggestion-chip" onclick="applySuggestion('Design a spur gear with 24 teeth and 5mm bore')">⚙️ Spur Gear (24T)</div>
@@ -1003,9 +1277,6 @@
                 console.error("Reset failed:", e);
             }
         }
-
-        // Initialize settings on load
-        loadSettings();
 
         // Three.js Viewport
         const container = document.querySelector(".viewport-section");
@@ -1023,7 +1294,7 @@
         controls.enableDamping = true;
         controls.dampingFactor = 0.05;
 
-        // Bambu P1S Textured PEI Grid (256x256mm)
+        // Build Plate Grid (256x256mm)
         const bedGrid = new THREE.GridHelper(256, 32, 0x22c55e, 0x1e293b);
         bedGrid.rotation.x = Math.PI / 2;
         scene.add(bedGrid);
@@ -1089,8 +1360,23 @@
             });
         }
 
-        // Load initial model if exists
-        loadSTL('/api/model.stl');
+        async function loadSessionState() {
+            try {
+                const res = await fetch('/api/session');
+                const data = await res.json();
+                slicerAvailable = Boolean(data.slicer_available);
+                if (data.has_model) {
+                    loadSTL('/api/model.stl');
+                    applyTelemetryToHUD(data.telemetry, data.slicer_available, data.has_sliced_3mf);
+                } else {
+                    document.getElementById("hudTitle").innerText = "No model loaded";
+                    applyTelemetryToHUD({}, data.slicer_available, false);
+                }
+            } catch (e) {
+                document.getElementById("hudTitle").innerText = "Session unavailable";
+                console.error("Failed to load session state:", e);
+            }
+        }
 
         function setRenderMode(mode) {
             currentMode = mode;
@@ -1174,25 +1460,11 @@
 
                 if (data.status === "success") {
                     appendBubble("assistant", data.reply);
-                    document.getElementById("hudTitle").innerText = data.telemetry.part_name;
-
-                    if (data.has_sliced_3mf) {
-                        document.getElementById("hudSlicer").innerText = "OrcaSlicer (Real 3MF)";
-                        document.getElementById("hudSlicer").style.color = "#4ade80";
-                        document.getElementById("hudTime").innerText = `${data.telemetry.estimated_time_minutes.toFixed(1)} mins`;
-                        document.getElementById("hudWeight").innerText = `${data.telemetry.filament_used_grams.toFixed(1)} g (${data.plan.target_material || 'PLA'})`;
-                        document.getElementById("btnPrintP1S").disabled = false;
-                        document.getElementById("btnPrintP1S").style.opacity = "1";
-                    } else {
-                        document.getElementById("hudSlicer").innerText = "❌ Slicer Missing";
-                        document.getElementById("hudSlicer").style.color = "#ef4444";
-                        document.getElementById("hudTime").innerText = "Not Sliced";
-                        document.getElementById("hudWeight").innerText = "--";
-                        document.getElementById("btnPrintP1S").disabled = true;
-                        document.getElementById("btnPrintP1S").style.opacity = "0.4";
-                    }
-
-                    // Update 3D viewport
+                    applyTelemetryToHUD(
+                        data.telemetry,
+                        data.telemetry ? data.telemetry.slicer_available : slicerAvailable,
+                        data.has_sliced_3mf
+                    );
                     loadSTL('/api/model.stl');
                 } else {
                     appendBubble("assistant", `⚠️ Error: ${data.detail || data.reply || "Iteration failed."}`);
@@ -1218,11 +1490,16 @@
         }
 
         async function dispatchToBambu() {
-            if (!confirm("Dispatch sliced project directly to Bambu Lab P1S?")) return;
+            const targetName = (activePrinterInfo && activePrinterInfo.model_name) ? activePrinterInfo.model_name : "configured printer";
+            if (!confirm(`Dispatch sliced project directly to ${targetName}?`)) return;
             try {
                 const res = await fetch("/api/print", { method: "POST" });
                 const data = await res.json();
-                alert(`Print Job Status: ${data.status || "Initiated"}`);
+                if (!res.ok) {
+                    alert(`Dispatch failed: ${data.detail || "Unknown error"}`);
+                    return;
+                }
+                alert(`Print Job Status: ${data.status || data.error || "Unknown"}`);
             } catch (err) {
                 alert(`Dispatch error: ${err.message}`);
             }
@@ -1241,15 +1518,11 @@
         }
         animate();
 
-        // Check and auto-load active model if server already has one compiled
-        fetch('/api/model.stl')
-            .then(res => {
-                if (res.ok) {
-                    loadSTL('/api/model.stl');
-                    document.getElementById('hudTitle').innerText = 'standing_dog_figurine';
-                }
-            })
-            .catch(() => {});
+        // Hydrate ALL UI state dynamically from live backend endpoints
+        loadSettings();
+        loadSessionState();
+        refreshPrinterStatus(true);
+        setInterval(() => refreshPrinterStatus(false), 15000);
     </script>
 </body>
 </html>

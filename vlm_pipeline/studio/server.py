@@ -21,6 +21,7 @@ from vlm_pipeline.workflow.task_flow import DeterministicTaskFlow
 from vlm_pipeline.engine.fallback_mesh_engine import FallbackMeshEngine
 from vlm_pipeline.slicer.orca_slicer import HeadlessSlicer
 from vlm_pipeline.bambu.controller import BambuPrinterController
+from vlm_pipeline.bambu.discovery import BambuDiscoveryService
 from vlm_pipeline.vision.vlm_client import VLMClient
 
 
@@ -55,7 +56,7 @@ class SessionState:
 
 state = SessionState()
 
-# Pre-populate state from existing CAD models if available
+# Pre-populate state from existing CAD models if available using REAL mesh audit
 cad_dir = SESSION_DIR / "cad"
 if cad_dir.exists():
     existing_stls = list(cad_dir.glob("*.stl"))
@@ -65,15 +66,38 @@ if cad_dir.exists():
         step_cand = latest_stl.with_suffix(".step")
         if step_cand.exists():
             state.step_path = step_cand
+        try:
+            audit = FallbackMeshEngine.audit_stl(latest_stl)
+            is_watertight = audit.is_watertight
+            non_manifold_edges = audit.non_manifold_edges
+        except Exception:
+            is_watertight = None
+            non_manifold_edges = None
         state.telemetry = {
             "part_name": latest_stl.stem,
-            "is_watertight": True,
-            "non_manifold_edges": 0,
+            "is_watertight": is_watertight,
+            "non_manifold_edges": non_manifold_edges,
+            "is_sliced": False,
+            "slicer_status": "Not Sliced",
+            "estimated_time_minutes": 0.0,
+            "filament_used_grams": 0.0,
             "stl_size_bytes": latest_stl.stat().st_size,
         }
 vlm_client = VLMClient()
 slicer = HeadlessSlicer()
 bambu = BambuPrinterController()
+printer_discovery = BambuDiscoveryService()
+printer_discovery.start()
+
+
+def _get_active_printer_label() -> str:
+    """Returns the real active/discovered printer model name without hardcoding."""
+    if bambu.model_name:
+        return bambu.model_name
+    discovered = printer_discovery.get_printers()
+    if discovered:
+        return discovered[0].get("model_name") or "Bambu Lab Printer"
+    return "Configured Printer"
 
 
 class SettingsUpdate(BaseModel):
@@ -305,13 +329,16 @@ Current Design AST:
             )
             state.sliced_3mf_path = Path(slice_res.output_3mf_path) if (slice_res.success and slice_res.output_3mf_path) else None
             is_sliced = slice_res.success
-            slicer_status = "Ready (OrcaSlicer 3MF)" if slice_res.success else "Slicer Missing / Failed"
+            slicer_status = "Ready (OrcaSlicer 3MF)" if slice_res.success else "Slicing Failed"
             est_time = slice_res.estimated_time_minutes
             filament_grams = slice_res.filament_used_grams
-            assistant_reply += f"\n\n⚡ **Sliced for Bambu P1S**: {est_time:.1f} min print time, {filament_grams:.1f}g filament."
+            if slice_res.success:
+                assistant_reply += f"\n\n⚡ **Sliced for {_get_active_printer_label()}**: {est_time:.1f} min print time, {filament_grams:.1f}g filament."
+            else:
+                assistant_reply += f"\n\n⚠️ **Slicing failed**: {slice_res.raw_slicer_output or 'Slicer unavailable'}"
         else:
             is_sliced = False
-            slicer_status = "Pending Explicit Request (Click 'Slice' to prepare toolpaths)"
+            slicer_status = "Not Sliced"
             est_time = 0.0
             filament_grams = 0.0
 
@@ -323,6 +350,7 @@ Current Design AST:
             "overhang_faces": audit.overhang_faces_exceeding_threshold,
             "is_sliced": is_sliced,
             "slicer_status": slicer_status,
+            "slicer_available": slicer.is_available(),
             "estimated_time_minutes": est_time,
             "filament_used_grams": filament_grams,
             "step_size_bytes": state.step_path.stat().st_size if (state.step_path and state.step_path.exists()) else 0,
@@ -352,6 +380,24 @@ Current Design AST:
         )
 
 
+@app.get("/api/session")
+async def get_session_state():
+    """Returns real current session state, loaded model telemetry, and slicer availability."""
+    has_stl = bool(state.stl_path and state.stl_path.exists())
+    has_step = bool(state.step_path and state.step_path.exists())
+    has_sliced = bool(state.sliced_3mf_path and state.sliced_3mf_path.exists())
+    slicer_available = slicer.is_available()
+    return {
+        "has_model": has_stl,
+        "has_step": has_step,
+        "has_sliced_3mf": has_sliced,
+        "part_name": state.telemetry.get("part_name") if has_stl else None,
+        "slicer_available": slicer_available,
+        "slicer_bin": slicer.slicer_bin if slicer_available else None,
+        "telemetry": state.telemetry if has_stl else {},
+    }
+
+
 @app.post("/api/slice")
 async def trigger_slice():
     """Explicit on-demand slicing endpoint: generates G-code toolpaths via OrcaSlicer CLI."""
@@ -377,6 +423,8 @@ async def trigger_slice():
         "status": "success" if slice_res.success else "failed",
         "is_sliced": slice_res.success,
         "slicer_status": state.telemetry["slicer_status"],
+        "error_detail": slice_res.raw_slicer_output if not slice_res.success else None,
+        "printer_label": _get_active_printer_label(),
         "estimated_time_minutes": slice_res.estimated_time_minutes,
         "filament_used_grams": slice_res.filament_used_grams,
         "has_sliced_3mf": state.sliced_3mf_path is not None
@@ -396,20 +444,49 @@ async def download_step():
     """Serves the true mathematical STEP B-Rep solid."""
     if not state.step_path or not state.step_path.exists():
         raise HTTPException(status_code=404, detail="No STEP file available.")
-    return FileResponse(state.step_path, media_type="application/step", filename=f"{state.assembly_plan.part_name}.step")
+    part_name = (
+        getattr(state.assembly_plan, "part_name", None)
+        or state.telemetry.get("part_name")
+        or state.step_path.stem
+    )
+    return FileResponse(state.step_path, media_type="application/step", filename=f"{part_name}.step")
+
+
+class PrinterConfigUpdate(BaseModel):
+    ip: str
+    serial: str
+    access_code: str = ""
+    model_name: str = ""
+
+
+@app.post("/api/printer-config")
+async def update_printer_config(req: PrinterConfigUpdate):
+    """Configures the active Bambu Lab printer target at runtime."""
+    bambu.configure(
+        ip=req.ip.strip(),
+        serial=req.serial.strip(),
+        access_code=req.access_code.strip(),
+        model_name=req.model_name.strip()
+    )
+    return await get_printer_status(rescan=False)
 
 
 @app.post("/api/print")
 async def trigger_print():
-    """Dispatches the sliced 3MF project over local LAN to the Bambu Lab P1S."""
+    """Dispatches the sliced 3MF project over local LAN to the configured Bambu Lab printer."""
     if not state.sliced_3mf_path or not state.sliced_3mf_path.exists():
         raise HTTPException(
             status_code=400,
             detail=(
                 "Cannot dispatch: Model has not been sliced into G-code toolpaths. "
                 "A 3D printer cannot execute raw STL triangles. "
-                "Please run 'vlm-print setup-slicer' to install OrcaSlicer CLI."
+                "Click 'Slice Model' first."
             )
+        )
+    if not bambu.ip or not bambu.serial or not bambu.access_code:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot dispatch: Printer IP, Serial, and LAN Access Code are not configured."
         )
 
     res = bambu.print_model(state.sliced_3mf_path, auto_start=True)
@@ -417,9 +494,73 @@ async def trigger_print():
 
 
 @app.get("/api/printer-status")
-async def get_printer_status():
-    """Queries live telemetry from Bambu P1S."""
-    return bambu.get_status()
+async def get_printer_status(rescan: bool = False):
+    """Returns real LAN-discovered Bambu printers and live MQTT connection state (never fabricated)."""
+    discovered = printer_discovery.get_printers(rescan_if_empty=rescan)
+
+    # Auto-bind discovered IP/serial/model if user hasn't explicitly configured one yet
+    active_discovered = None
+    if bambu.serial:
+        for p in discovered:
+            if p.get("serial") == bambu.serial or p.get("ip") == bambu.ip:
+                active_discovered = p
+                break
+    elif discovered:
+        active_discovered = discovered[0]
+        bambu.configure(
+            ip=active_discovered.get("ip", ""),
+            serial=active_discovered.get("serial", ""),
+            access_code=bambu.access_code,
+            model_name=active_discovered.get("model_name", "")
+        )
+
+    if not bambu.ip and not active_discovered:
+        return {
+            "state": "NO_PRINTER",
+            "online": False,
+            "active_printer": None,
+            "discovered_printers": discovered,
+            "mqtt": None,
+            "message": "No Bambu Lab printer discovered on LAN"
+        }
+
+    active_info = {
+        "ip": bambu.ip or (active_discovered.get("ip") if active_discovered else ""),
+        "serial": bambu.serial or (active_discovered.get("serial") if active_discovered else ""),
+        "name": active_discovered.get("name", "") if active_discovered else "",
+        "model_code": active_discovered.get("model_code", "") if active_discovered else "",
+        "model_name": bambu.model_name or (active_discovered.get("model_name") if active_discovered else "Bambu Lab Printer"),
+        "connect_mode": active_discovered.get("connect_mode", "unknown") if active_discovered else "manual",
+        "firmware": active_discovered.get("firmware", "") if active_discovered else "",
+        "has_access_code": bool(bambu.access_code),
+    }
+
+    if not bambu.access_code:
+        mode = active_info["connect_mode"]
+        msg = (
+            f"Discovered on LAN ({mode} mode) — enter LAN Access Code to connect"
+            if mode != "unknown"
+            else "Discovered on LAN — enter LAN Access Code to connect"
+        )
+        return {
+            "state": "DISCOVERED",
+            "online": False,
+            "active_printer": active_info,
+            "discovered_printers": discovered,
+            "mqtt": None,
+            "message": msg
+        }
+
+    mqtt_status = bambu.get_status(timeout_sec=3)
+    is_online = bool(mqtt_status.get("online"))
+    return {
+        "state": "ONLINE" if is_online else "OFFLINE",
+        "online": is_online,
+        "active_printer": active_info,
+        "discovered_printers": discovered,
+        "mqtt": mqtt_status,
+        "message": mqtt_status.get("gcode_state", "ONLINE") if is_online else mqtt_status.get("error", "Unreachable")
+    }
 
 
 def start_studio_server(port: int = 8000):

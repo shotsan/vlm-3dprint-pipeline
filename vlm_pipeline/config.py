@@ -6,17 +6,18 @@ from pydantic import BaseModel, Field
 
 
 class BambuConfig(BaseModel):
-    """Bambu Lab P1S/X1/A1 local LAN configuration."""
-    ip: str = Field(default_factory=lambda: os.getenv("BAMBU_IP", "192.168.1.100"))
-    serial: str = Field(default_factory=lambda: os.getenv("BAMBU_SERIAL", "01P00A000000000"))
-    access_code: str = Field(default_factory=lambda: os.getenv("BAMBU_ACCESS_CODE", "12345678"))
+    """Bambu Lab local LAN configuration (empty until discovered or explicitly configured)."""
+    ip: str = Field(default_factory=lambda: os.getenv("BAMBU_IP", ""))
+    serial: str = Field(default_factory=lambda: os.getenv("BAMBU_SERIAL", ""))
+    access_code: str = Field(default_factory=lambda: os.getenv("BAMBU_ACCESS_CODE", ""))
+    model_name: str = Field(default_factory=lambda: os.getenv("BAMBU_MODEL", ""))
     port_mqtt: int = Field(default=8883)
     port_ftps: int = Field(default=990)
     mqtt_user: str = "bblp"  # Standard Bambu Lab internal MQTT username
 
 
 class PrintQualityConfig(BaseModel):
-    """Additive manufacturing constraints (DFM) for Bambu Lab P1S."""
+    """Additive manufacturing constraints (DFM) for Bambu Lab printers."""
     nozzle_diameter_mm: float = 0.4
     layer_height_mm: float = 0.20
     first_layer_height_mm: float = 0.20

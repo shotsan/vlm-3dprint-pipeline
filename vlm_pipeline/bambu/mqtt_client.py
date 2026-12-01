@@ -24,29 +24,37 @@ class BambuMQTTClient:
         self.request_topic = f"device/{self.serial}/request"
         self.latest_status: Dict[str, Any] = {}
 
-    def get_status(self, timeout_sec: int = 5) -> Dict[str, Any]:
-        """Polls current printer status (temperatures, state, progress)."""
+    def get_status(self, timeout_sec: int = 4) -> Dict[str, Any]:
+        """Polls live printer status (temperatures, state, progress). Never fabricates telemetry."""
+        if not self.ip or not self.serial:
+            return {
+                "online": False,
+                "gcode_state": "NOT_CONFIGURED",
+                "error": "No printer IP or serial configured."
+            }
+        if not self.access_code:
+            return {
+                "online": False,
+                "gcode_state": "AUTH_REQUIRED",
+                "error": "Printer LAN Access Code not configured."
+            }
+
         try:
             import paho.mqtt.client as mqtt
         except ImportError:
-            # Fallback simulated telemetry if paho-mqtt is not installed
             return {
-                "gcode_state": "IDLE",
-                "mc_percent": 0,
-                "nozzle_temper": 25.0,
-                "bed_temper": 24.0,
-                "chamber_temper": 23.0,
                 "online": False,
-                "note": "paho-mqtt not installed; simulated telemetry"
+                "gcode_state": "UNAVAILABLE",
+                "error": "paho-mqtt is not installed; live MQTT telemetry unavailable."
             }
 
         status_received = False
 
         def on_connect(client, userdata, flags, rc):
-            client.subscribe(self.report_topic)
-            # Request push status update
-            payload = {"pushing": {"command": "pushall", "version": 1, "sequence_id": "1"}}
-            client.publish(self.request_topic, json.dumps(payload))
+            if rc == 0:
+                client.subscribe(self.report_topic)
+                payload = {"pushing": {"command": "pushall", "version": 1, "sequence_id": "1"}}
+                client.publish(self.request_topic, json.dumps(payload))
 
         def on_message(client, userdata, msg):
             nonlocal status_received
@@ -79,17 +87,27 @@ class BambuMQTTClient:
 
             client.loop_stop()
             client.disconnect()
-            return self.latest_status
+            if status_received and self.latest_status:
+                result = dict(self.latest_status)
+                result["online"] = True
+                return result
+            return {
+                "online": False,
+                "gcode_state": "UNREACHABLE",
+                "error": "Connected or timed out without receiving telemetry (check Access Code / LAN Only mode)."
+            }
         except Exception as e:
-            return {"error": str(e), "gcode_state": "OFFLINE"}
+            return {"online": False, "error": str(e), "gcode_state": "OFFLINE"}
 
     def send_print_job(self, filename: str, plate_id: int = 1) -> bool:
-        """Dispatches an already-uploaded 3MF project to print on the P1S."""
+        """Dispatches an already-uploaded 3MF project to print on the configured Bambu printer."""
+        if not self.ip or not self.serial or not self.access_code:
+            return False
         try:
             import paho.mqtt.client as mqtt
         except ImportError:
-            print("[BambuMQTT] paho-mqtt not installed. Print command simulated.")
-            return True
+            print("[BambuMQTT] paho-mqtt not installed. Cannot send print job.")
+            return False
 
         client = mqtt.Client(client_id=f"vlm_print_{int(time.time())}")
         client.username_pw_set(self.user, self.access_code)

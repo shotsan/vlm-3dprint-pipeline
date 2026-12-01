@@ -9,18 +9,35 @@ from vlm_pipeline.config import config
 
 
 class BambuPrinterController:
-    """End-to-end controller for Bambu Lab P1S/X1/A1 printers."""
+    """End-to-end controller for Bambu Lab printers (P2S, P1S, X1C, A1, H2D, etc.)."""
 
     def __init__(
         self,
         ip: Optional[str] = None,
         serial: Optional[str] = None,
-        access_code: Optional[str] = None
+        access_code: Optional[str] = None,
+        model_name: Optional[str] = None
     ):
-        self.ip = ip or config.bambu.ip
-        self.serial = serial or config.bambu.serial
-        self.access_code = access_code or config.bambu.access_code
+        self.ip = ip if ip is not None else config.bambu.ip
+        self.serial = serial if serial is not None else config.bambu.serial
+        self.access_code = access_code if access_code is not None else config.bambu.access_code
+        self.model_name = model_name if model_name is not None else config.bambu.model_name
 
+        self.ftps = BambuFTPSClient(ip=self.ip, access_code=self.access_code)
+        self.mqtt = BambuMQTTClient(ip=self.ip, serial=self.serial, access_code=self.access_code)
+
+    def configure(
+        self,
+        ip: str = "",
+        serial: str = "",
+        access_code: str = "",
+        model_name: str = ""
+    ) -> None:
+        """Updates active printer target at runtime."""
+        self.ip = ip
+        self.serial = serial
+        self.access_code = access_code
+        self.model_name = model_name
         self.ftps = BambuFTPSClient(ip=self.ip, access_code=self.access_code)
         self.mqtt = BambuMQTTClient(ip=self.ip, serial=self.serial, access_code=self.access_code)
 
@@ -29,8 +46,14 @@ class BambuPrinterController:
         Uploads a sliced .gcode.3mf file over local FTPS and triggers
         the automated print job via local MQTT.
         """
+        if not self.ip or not self.serial or not self.access_code:
+            return {
+                "success": False,
+                "error": "Printer IP, serial, and LAN access code must be configured before printing."
+            }
         filename = file_path.name
-        print(f"[Controller] Uploading {filename} to Bambu P1S at {self.ip}...")
+        label = self.model_name or "Bambu Lab Printer"
+        print(f"[Controller] Uploading {filename} to {label} at {self.ip}...")
 
         upload_ok = self.ftps.upload_file(file_path, remote_filename=filename)
         if not upload_ok:
@@ -54,6 +77,6 @@ class BambuPrinterController:
             "status": "UPLOADED_READY_ON_SD"
         }
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self, timeout_sec: int = 4) -> Dict[str, Any]:
         """Fetches live printer telemetry."""
-        return self.mqtt.get_status()
+        return self.mqtt.get_status(timeout_sec=timeout_sec)
