@@ -69,8 +69,11 @@ class BambuPrinterController:
             }
 
         if auto_start:
-            print(f"[Controller] Triggering print job for {filename}...")
-            mqtt_kwargs: Dict[str, Any] = {"filename": filename}
+            print(f"[Controller] Triggering print job for {filename} (remote: {self.ftps.last_remote_path})...")
+            mqtt_kwargs: Dict[str, Any] = {
+                "filename": filename,
+                "remote_path": self.ftps.last_remote_path,
+            }
             if print_settings is not None:
                 mqtt_kwargs.update({
                     "bed_type": print_settings.mqtt_bed_type(),
@@ -85,6 +88,7 @@ class BambuPrinterController:
             return {
                 "success": start_ok,
                 "filename": filename,
+                "remote_path": self.ftps.last_remote_path,
                 "status": "PRINT_INITIATED" if start_ok else "DISPATCH_FAILED"
             }
 

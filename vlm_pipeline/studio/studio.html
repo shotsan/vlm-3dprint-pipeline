@@ -1979,11 +1979,21 @@
                 const res = await fetch("/api/print", { method: "POST" });
                 const data = await res.json();
                 if (!res.ok) {
-                    alert(`Dispatch failed: ${data.detail || "Unknown error"}`);
+                    const msg = data.detail || "Unknown error";
+                    appendBubble("assistant", `⚠️ **Print dispatch failed**: ${msg}`);
+                    alert(`Dispatch failed: ${msg}`);
                     return;
                 }
-                alert(`Print Job Status: ${data.status || data.error || "Unknown"}`);
+                if (data.success) {
+                    appendBubble("assistant", `🖨️ **Print sent to ${targetName}**: \`${data.remote_path || data.filename}\` (${data.status}).`);
+                    alert(`Print Job Status: ${data.status} (${data.remote_path || data.filename})`);
+                } else {
+                    const errText = data.error || data.status || "Unknown error";
+                    appendBubble("assistant", `⚠️ **Print dispatch failed**: ${errText}`);
+                    alert(`Print Dispatch Failed: ${errText}`);
+                }
             } catch (err) {
+                appendBubble("assistant", `⚠️ **Dispatch error**: ${err.message}`);
                 alert(`Dispatch error: ${err.message}`);
             }
         }

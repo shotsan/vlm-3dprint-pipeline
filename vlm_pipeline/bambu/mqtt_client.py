@@ -133,6 +133,7 @@ class BambuMQTTClient:
         vibration_cali: bool = True,
         use_ams: bool = False,
         ams_slot: int = 0,
+        remote_path: Optional[str] = None,
     ) -> bool:
         """Dispatches an already-uploaded 3MF project to print on the configured Bambu printer."""
         if not self.ip or not self.serial or not self.access_code:
@@ -154,11 +155,12 @@ class BambuMQTTClient:
         context.verify_mode = ssl.CERT_NONE
         client.tls_set_context(context)
 
+        clean_path = (remote_path or f"/{filename}").lstrip("/")
         print_cmd: Dict[str, Any] = {
             "command": "project_file",
             "param": f"Metadata/plate_{plate_id}.gcode",
             "subtask_name": filename,
-            "url": f"ftp:///{filename}",
+            "url": f"ftp:///{clean_path}",
             "bed_type": bed_type,
             "timelapse": bool(timelapse),
             "bed_levelling": bool(bed_levelling),

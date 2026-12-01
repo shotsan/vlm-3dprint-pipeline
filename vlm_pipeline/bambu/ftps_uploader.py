@@ -72,7 +72,7 @@ class ImplicitFTP_TLS(ftplib.FTP_TLS):
 
 
 class BambuFTPSClient:
-    """Uploads print files directly to Bambu Lab MicroSD / internal storage via implicit FTPS."""
+    """Uploads print files directly to Bambu Lab storage via implicit FTPS (handles /cache and /)."""
 
     def __init__(self, ip: str = None, access_code: str = None, port: int = 990):
         self.ip = ip if ip is not None else config.bambu.ip
@@ -80,10 +80,12 @@ class BambuFTPSClient:
         self.port = port
         self.user = config.bambu.mqtt_user
         self.last_error: Optional[str] = None
+        self.last_remote_path: Optional[str] = None
 
     def upload_file(self, local_path: Path, remote_filename: str = None) -> bool:
-        """Uploads a .gcode.3mf file to the printer's storage root."""
+        """Uploads a .gcode.3mf file to /cache (preferred on P2S/X1C/H2D) or root /."""
         self.last_error = None
+        self.last_remote_path = None
         if not remote_filename:
             remote_filename = local_path.name
 
@@ -95,6 +97,7 @@ class BambuFTPSClient:
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE
 
+        ftps = None
         try:
             ftps = ImplicitFTP_TLS(context=context)
             ftps.connect(host=self.ip, port=self.port, timeout=15)
@@ -102,15 +105,58 @@ class BambuFTPSClient:
             ftps.prot_p()  # Enforce data protection (PBSZ 0, PROT P)
             ftps.set_pasv(True)
 
-            with open(local_path, "rb") as f:
-                ftps.storbinary(f"STOR {remote_filename}", f)
-
+            # Inspect visible root entries to pick writable target (/cache on P2S/X1C/H2D vs / on P1S/A1)
+            root_entries = []
             try:
-                ftps.quit()
-            except Exception:
-                ftps.close()
-            return True
+                root_entries = ftps.nlst()
+                print(f"[BambuFTPS] Root listing on {self.ip}: {root_entries}")
+            except Exception as list_err:
+                print(f"[BambuFTPS] Could not list root directory: {list_err}")
+
+            normalized = {e.strip("/").lower() for e in root_entries}
+            candidate_targets = []
+            if "cache" in normalized:
+                candidate_targets.append(("cache", f"/cache/{remote_filename}"))
+                candidate_targets.append(("", f"/{remote_filename}"))
+            else:
+                candidate_targets.append(("", f"/{remote_filename}"))
+                candidate_targets.append(("cache", f"/cache/{remote_filename}"))
+
+            errors = []
+            for target_dir, full_remote_path in candidate_targets:
+                try:
+                    ftps.cwd("/")
+                    if target_dir:
+                        ftps.cwd(target_dir)
+                    with open(local_path, "rb") as f:
+                        ftps.storbinary(f"STOR {remote_filename}", f)
+                    self.last_remote_path = full_remote_path
+                    print(f"[BambuFTPS] Uploaded successfully to {full_remote_path}")
+                    try:
+                        ftps.quit()
+                    except Exception:
+                        ftps.close()
+                    return True
+                except Exception as attempt_err:
+                    print(f"[BambuFTPS] Attempt {full_remote_path} failed: {attempt_err}")
+                    errors.append(f"{full_remote_path}: {attempt_err}")
+
+            joined = " | ".join(errors)
+            hint = ""
+            if "553" in joined:
+                hint = (
+                    " (Hint: 553 means storage is not writable via LAN FTPS — "
+                    "check that USB/SD storage is inserted and not full, or enable LAN Only + Developer Mode on the P2S screen.)"
+                )
+            self.last_error = f"{joined}{hint}"
+            return False
         except Exception as e:
             self.last_error = str(e)
             print(f"[BambuFTPS] Upload failed: {e}")
             return False
+        finally:
+            if ftps is not None:
+                try:
+                    ftps.close()
+                except Exception:
+                    pass
