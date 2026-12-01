@@ -129,6 +129,37 @@
             max-height: 90vh;
             overflow-y: auto;
         }
+        .modal-card.modal-card-printer {
+            width: 640px;
+            max-width: 94vw;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        .mode-tab-bar {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+            background: rgba(255, 255, 255, 0.03);
+            padding: 4px;
+            border-radius: 10px;
+            border: 1px solid var(--border-subtle);
+        }
+        .mode-tab-btn {
+            background: transparent;
+            border: 1px solid transparent;
+            color: var(--text-secondary);
+            padding: 8px 12px;
+            border-radius: 7px;
+            font-size: 12.5px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .mode-tab-btn.active {
+            background: rgba(56, 189, 248, 0.14);
+            border-color: rgba(56, 189, 248, 0.45);
+            color: #fff;
+        }
         .ps-columns {
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -740,6 +771,10 @@
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
                 .STEP
             </a>
+            <a href="/api/model.3mf" class="btn-download-step" id="btnDownload3mf" download style="opacity: 0.4; pointer-events: none;" title="Download sliced .gcode.3mf (Slice Model first)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                .3MF
+            </a>
             <button class="btn-action-ghost" id="btnPrintSettings" onclick="openPrintSettingsModal()" title="Configure Bambu Print Settings (Nozzle, Line Width, Tree Supports, Infill, Temps)">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
                 Print Settings
@@ -901,42 +936,120 @@
         </div>
     </div>
 
-    <!-- Printer Discovery & Configuration Modal -->
+    <!-- Dual-Mode Printer Connection Modal (Local LAN + Bambu Cloud + Bambu Connect) -->
     <div class="modal-overlay" id="printerModal" onclick="if(event.target===this)closePrinterModal()">
-        <div class="modal-card">
+        <div class="modal-card modal-card-printer">
             <div class="modal-header">
-                <div class="modal-title">LAN Printer Discovery & Connection</div>
+                <div class="modal-title">Printer Connection (Local LAN & Bambu Cloud)</div>
                 <button class="modal-close" onclick="closePrinterModal()">✕</button>
             </div>
-            <div class="form-group">
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                    <label class="form-label">Discovered on Local Network (SSDP)</label>
-                    <button class="btn-action-ghost" style="padding: 3px 8px; font-size: 11px;" onclick="refreshPrinterStatus(true)">Rescan LAN</button>
+
+            <div class="mode-tab-bar">
+                <button class="mode-tab-btn active" id="tabBtnLan" onclick="switchPrinterModeTab('lan', true)">Local LAN Mode</button>
+                <button class="mode-tab-btn" id="tabBtnCloud" onclick="switchPrinterModeTab('cloud', true)">Bambu Cloud Mode</button>
+            </div>
+
+            <!-- TAB 1: LOCAL LAN MODE -->
+            <div id="printerTabLan" style="display: flex; flex-direction: column; gap: 12px;">
+                <div class="ps-section">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <div class="ps-section-title">Discovered on Local Network (SSDP)</div>
+                        <button class="btn-action-ghost" style="padding: 3px 8px; font-size: 11px;" onclick="refreshPrinterStatus(true)">Rescan LAN</button>
+                    </div>
+                    <div id="discoveredPrintersList" style="display: flex; flex-direction: column; gap: 8px;">
+                        <span style="font-size: 12px; color: var(--text-muted);">Scanning local network...</span>
+                    </div>
                 </div>
-                <div id="discoveredPrintersList" style="display: flex; flex-direction: column; gap: 8px; margin-top: 4px;">
-                    <span style="font-size: 12px; color: var(--text-muted);">Scanning local network...</span>
+
+                <div class="ps-grid">
+                    <div class="form-group">
+                        <label class="form-label">Printer Model</label>
+                        <input type="text" class="form-input" id="printerModelInput" placeholder="e.g. Bambu Lab P2S">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Printer IP Address</label>
+                        <input type="text" class="form-input" id="printerIpInput" placeholder="e.g. 192.168.1.171">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Printer Serial Number</label>
+                        <input type="text" class="form-input" id="printerSerialInput" placeholder="e.g. 22E8AJ5B2900663">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">8-Digit LAN Access Code</label>
+                        <input type="password" class="form-input" id="printerAccessCodeInput" placeholder="From printer screen...">
+                    </div>
+                </div>
+                <span id="printerModalHint" style="font-size: 11px; color: var(--text-muted);">For direct LAN FTPS/MQTT dispatch on P2S, insert a USB drive and enable LAN Only + Developer Mode on the printer screen.</span>
+                <div class="modal-footer" style="margin-top: 0;">
+                    <button class="btn-action-ghost" onclick="closePrinterModal()">Close</button>
+                    <button class="btn-print" onclick="savePrinterConfig()">Connect via LAN</button>
                 </div>
             </div>
-            <div class="form-group">
-                <label class="form-label">Printer Model</label>
-                <input type="text" class="form-input" id="printerModelInput" placeholder="Auto-filled from SSDP (e.g. Bambu Lab P2S)">
-            </div>
-            <div class="form-group">
-                <label class="form-label">Printer IP Address</label>
-                <input type="text" class="form-input" id="printerIpInput" placeholder="e.g. 192.168.1.171">
-            </div>
-            <div class="form-group">
-                <label class="form-label">Printer Serial Number</label>
-                <input type="text" class="form-input" id="printerSerialInput" placeholder="e.g. 22E8AJ5B2900663">
-            </div>
-            <div class="form-group">
-                <label class="form-label">LAN Access Code (8 digits from Printer Screen)</label>
-                <input type="password" class="form-input" id="printerAccessCodeInput" placeholder="Enter 8-digit LAN Access Code...">
-                <span id="printerModalHint" style="font-size: 11px; color: var(--text-muted);">Required for local FTPS/MQTT print dispatch & live telemetry.</span>
-            </div>
-            <div class="modal-footer">
-                <button class="btn-action-ghost" onclick="closePrinterModal()">Close</button>
-                <button class="btn-print" onclick="savePrinterConfig()">Connect & Verify</button>
+
+            <!-- TAB 2: BAMBU CLOUD MODE -->
+            <div id="printerTabCloud" style="display: none; flex-direction: column; gap: 12px;">
+                <div class="ps-section" id="cloudLoggedOutBox">
+                    <div class="ps-section-title">Sign In to Bambu Lab Cloud (Keep Bambu Handy Active)</div>
+                    <div class="ps-grid">
+                        <div class="form-group">
+                            <label class="form-label">Region</label>
+                            <select class="form-select" id="cloudRegionSelect">
+                                <option value="global">Global (api.bambulab.com)</option>
+                                <option value="cn">China (api.bambulab.cn)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Bambu Account Email</label>
+                            <input type="email" class="form-input" id="cloudEmailInput" placeholder="you@example.com">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Password</label>
+                        <input type="password" class="form-input" id="cloudPasswordInput" placeholder="Bambu Lab account password">
+                    </div>
+                    <div class="form-group" id="cloudVerifyGroup" style="display: none;">
+                        <label class="form-label" style="color: #f59e0b;">6-Digit Email Verification Code</label>
+                        <div style="display: flex; gap: 8px;">
+                            <input type="text" class="form-input" id="cloudCodeInput" placeholder="Enter 6-digit code from email..." style="flex:1;">
+                            <button class="btn-print" onclick="cloudVerifyCode()">Verify Code</button>
+                        </div>
+                    </div>
+                    <details style="font-size: 11.5px; color: var(--text-secondary);">
+                        <summary style="cursor: pointer;">Or paste Bambu Cloud Access Token directly</summary>
+                        <div class="form-group" style="margin-top: 8px;">
+                            <input type="password" class="form-input" id="cloudTokenInput" placeholder="Bearer access token (optional)">
+                        </div>
+                    </details>
+                    <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                        <button class="btn-print" onclick="cloudSignIn()">Sign In to Bambu Cloud</button>
+                    </div>
+                </div>
+
+                <div class="ps-section" id="cloudLoggedInBox" style="display: none;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <div>
+                            <div class="ps-section-title">Signed In to Bambu Cloud</div>
+                            <div id="cloudAccountSummary" style="font-size: 12px; color: var(--text-primary); margin-top: 2px;"></div>
+                        </div>
+                        <button class="btn-action-ghost" style="padding: 4px 10px; font-size: 11px;" onclick="cloudSignOut()">Sign Out</button>
+                    </div>
+                    <div id="cloudDevicesList" style="display: flex; flex-direction: column; gap: 8px; margin-top: 6px;"></div>
+                </div>
+
+                <div class="ps-section">
+                    <div class="ps-section-title">Official Signed Cloud Handoff (Zero Firmware Restrictions)</div>
+                    <span style="font-size: 11.5px; color: var(--text-secondary);">
+                        Your model is sliced with genuine Bambu Lab P2S profiles. Send it through Bambu Connect or open the `.gcode.3mf` in Bambu Studio while keeping Cloud Mode + Bambu Handy active:
+                    </span>
+                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                        <button class="btn-action-ghost" onclick="openInBambuConnect()">Open in Bambu Connect</button>
+                        <a href="/api/model.3mf" class="btn-action-ghost" download style="text-decoration: none;">Download .gcode.3mf</a>
+                    </div>
+                </div>
+
+                <div class="modal-footer" style="margin-top: 0;">
+                    <button class="btn-action-ghost" onclick="closePrinterModal()">Close</button>
+                </div>
             </div>
         </div>
     </div>
@@ -1358,26 +1471,36 @@
             }
         }
 
+        let activeConnectionMode = "lan";
+
         function syncPrintButton() {
             const btn = document.getElementById("btnPrint");
             const label = document.getElementById("btnPrintLabel");
+            const dl3mf = document.getElementById("btnDownload3mf");
             const modelName = activePrinterInfo && activePrinterInfo.model_name ? activePrinterInfo.model_name : null;
+            const modeTag = activeConnectionMode === "cloud" ? "Cloud" : "LAN";
 
             if (modelName) {
-                label.innerText = `Print on ${modelName.replace("Bambu Lab ", "")}`;
+                label.innerText = `Print ${modelName.replace("Bambu Lab ", "")} (${modeTag})`;
             } else {
-                label.innerText = "Print";
+                label.innerText = `Print (${modeTag})`;
+            }
+
+            if (dl3mf) {
+                dl3mf.style.opacity = hasSliced3mf ? "1" : "0.4";
+                dl3mf.style.pointerEvents = hasSliced3mf ? "auto" : "none";
+                dl3mf.title = hasSliced3mf ? "Download sliced .gcode.3mf" : "Slice Model first";
             }
 
             const canPrint = hasSliced3mf && printerIsOnline;
             btn.disabled = !canPrint;
             btn.style.opacity = canPrint ? "1" : "0.4";
             if (!printerIsOnline) {
-                btn.title = modelName ? `${modelName} not connected (click printer badge to connect)` : "No printer connected";
+                btn.title = modelName ? `${modelName} not connected in ${modeTag} mode (click printer badge)` : "No printer connected";
             } else if (!hasSliced3mf) {
                 btn.title = "Click 'Slice Model' first to generate 3MF toolpaths";
             } else {
-                btn.title = `Send sliced 3MF directly to ${modelName || 'printer'}`;
+                btn.title = `Send sliced 3MF to ${modelName || 'printer'} via ${modeTag}`;
             }
         }
 
@@ -1428,7 +1551,40 @@
             syncPrintButton();
         }
 
-        // Live Printer Discovery & Status
+        async function switchPrinterModeTab(mode, persistToServer = false) {
+            activeConnectionMode = mode;
+            const lanTab = document.getElementById("printerTabLan");
+            const cloudTab = document.getElementById("printerTabCloud");
+            const btnLan = document.getElementById("tabBtnLan");
+            const btnCloud = document.getElementById("tabBtnCloud");
+
+            if (mode === "cloud") {
+                if (lanTab) lanTab.style.display = "none";
+                if (cloudTab) cloudTab.style.display = "flex";
+                if (btnLan) btnLan.classList.remove("active");
+                if (btnCloud) btnCloud.classList.add("active");
+            } else {
+                if (lanTab) lanTab.style.display = "flex";
+                if (cloudTab) cloudTab.style.display = "none";
+                if (btnLan) btnLan.classList.add("active");
+                if (btnCloud) btnCloud.classList.remove("active");
+            }
+
+            if (persistToServer) {
+                try {
+                    await fetch("/api/printer/mode", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ mode })
+                    });
+                    await refreshPrinterStatus(false);
+                } catch (e) {
+                    console.error("Failed to switch printer mode:", e);
+                }
+            }
+        }
+
+        // Live Dual-Mode Printer Discovery & Status (LAN SSDP + Bambu Cloud)
         async function refreshPrinterStatus(rescan = false) {
             const stateEl = document.getElementById("printerState");
             const dotEl = document.getElementById("printerDot");
@@ -1437,7 +1593,7 @@
             const listEl = document.getElementById("discoveredPrintersList");
 
             if (rescan) {
-                stateEl.innerText = "Printer: Scanning LAN...";
+                stateEl.innerText = "Printer: Scanning...";
                 dotEl.style.background = "#64748b";
                 dotEl.style.boxShadow = "none";
             }
@@ -1446,32 +1602,78 @@
                 const res = await fetch(`/api/printer-status?rescan=${rescan ? "true" : "false"}`);
                 const data = await res.json();
 
+                activeConnectionMode = data.connection_mode || "lan";
                 activePrinterInfo = data.active_printer || null;
                 printerIsOnline = Boolean(data.online);
 
+                // Keep modal tabs aligned with active mode
+                switchPrinterModeTab(activeConnectionMode, false);
+
+                // 1. Render LAN SSDP discovered printers
                 const discovered = data.discovered_printers || [];
                 if (listEl) {
                     if (discovered.length === 0) {
-                        listEl.innerHTML = `<span style="font-size: 12px; color: var(--text-muted);">No Bambu Lab printers detected on LAN via SSDP. Ensure printer is powered on and on the same subnet.</span>`;
+                        listEl.innerHTML = `<span style="font-size: 12px; color: var(--text-muted);">No Bambu Lab printers detected on LAN via SSDP.</span>`;
                     } else {
                         listEl.innerHTML = discovered.map(p => `
-                            <div class="discovered-printer-card" onclick="selectDiscoveredPrinter('${p.ip}', '${p.serial}', '${p.model_name}')">
+                            <div class="discovered-printer-card" onclick="selectDiscoveredPrinter('${p.ip}', '${p.serial}', '${p.model_name}', '${p.name || ''}')">
                                 <div style="display:flex; justify-content:space-between; align-items:center;">
                                     <strong style="font-size: 13px; color: #fff;">${p.model_name} ${p.name ? '(' + p.name + ')' : ''}</strong>
                                     <span style="font-size: 11px; font-family: var(--font-mono); color: #38bdf8;">${p.ip}</span>
                                 </div>
                                 <div style="font-size: 11px; color: var(--text-secondary); font-family: var(--font-mono);">
-                                    SN: ${p.serial || '—'} • Mode: ${p.connect_mode || 'unknown'} • FW: ${p.firmware || '—'}
+                                    SN: ${p.serial || '—'} • Printer Mode: ${p.connect_mode || 'unknown'} • FW: ${p.firmware || '—'}
                                 </div>
                             </div>
                         `).join("");
                     }
                 }
 
+                // 2. Render Bambu Cloud account & bound devices
+                const cloud = data.cloud || {};
+                const loggedOutBox = document.getElementById("cloudLoggedOutBox");
+                const loggedInBox = document.getElementById("cloudLoggedInBox");
+                const cloudListEl = document.getElementById("cloudDevicesList");
+                const cloudSummaryEl = document.getElementById("cloudAccountSummary");
+
+                if (cloud.authenticated) {
+                    if (loggedOutBox) loggedOutBox.style.display = "none";
+                    if (loggedInBox) loggedInBox.style.display = "flex";
+                    if (cloudSummaryEl) {
+                        cloudSummaryEl.innerText = `${cloud.email || 'Bambu Account'} (${(cloud.region || 'global').toUpperCase()})`;
+                    }
+                    const cdevs = cloud.devices || [];
+                    if (cloudListEl) {
+                        if (cdevs.length === 0) {
+                            cloudListEl.innerHTML = `<span style="font-size: 12px; color: var(--text-muted);">${cloud.error || 'No bound printers returned by Bambu Cloud.'}</span>`;
+                        } else {
+                            cloudListEl.innerHTML = cdevs.map(d => {
+                                const isSel = activePrinterInfo && activePrinterInfo.serial === d.serial;
+                                return `
+                                    <div class="discovered-printer-card" style="${isSel ? 'border-color: #22c55e; background: rgba(34,197,94,0.1);' : ''}" onclick="selectCloudDevice('${d.serial}', '${d.model_name}', '${d.name || ''}')">
+                                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                                            <strong style="font-size: 13px; color: #fff;">${d.model_name} ${d.name ? '(' + d.name + ')' : ''}</strong>
+                                            <span style="font-size: 11px; font-family: var(--font-mono); color: ${d.online ? '#4ade80' : '#ef4444'};">${d.online ? 'ONLINE' : 'OFFLINE'}</span>
+                                        </div>
+                                        <div style="font-size: 11px; color: var(--text-secondary); font-family: var(--font-mono);">
+                                            SN: ${d.serial} • Status: ${d.print_status || '—'} • Nozzle: ${d.nozzle_diameter || 0.4}mm
+                                        </div>
+                                    </div>
+                                `;
+                            }).join("");
+                        }
+                    }
+                } else {
+                    if (loggedOutBox) loggedOutBox.style.display = "flex";
+                    if (loggedInBox) loggedInBox.style.display = "none";
+                }
+
+                // 3. Render Header Pill & HUD Labels
+                const modePrefix = activeConnectionMode === "cloud" ? "Cloud" : "LAN";
                 if (activePrinterInfo) {
                     const shortName = activePrinterInfo.model_name || "Bambu Printer";
                     const nick = activePrinterInfo.name ? ` (${activePrinterInfo.name})` : "";
-                    badgeEl.innerText = `${shortName} Profile`;
+                    badgeEl.innerText = `${shortName} (${modePrefix})`;
                     timeLabelEl.innerText = `${shortName} Print Time`;
 
                     if (document.getElementById("printerIpInput") && !document.getElementById("printerIpInput").value) {
@@ -1482,24 +1684,26 @@
 
                     if (data.state === "ONLINE") {
                         const gstate = (data.mqtt && data.mqtt.gcode_state) ? data.mqtt.gcode_state : "ONLINE";
-                        stateEl.innerText = `${shortName}${nick}: ${gstate}`;
+                        stateEl.innerText = `${modePrefix} • ${shortName}${nick}: ${gstate}`;
                         dotEl.style.background = "#22c55e";
                         dotEl.style.boxShadow = "0 0 8px #22c55e";
-                    } else if (data.state === "DISCOVERED") {
-                        const modeTag = activePrinterInfo.connect_mode === "cloud" ? "Cloud Mode • Needs Access Code" : "LAN Discovered • Needs Access Code";
-                        stateEl.innerText = `${shortName}${nick}: ${modeTag}`;
+                    } else if (data.state === "DISCOVERED" || data.state === "AUTH_REQUIRED") {
+                        const sub = activeConnectionMode === "cloud"
+                            ? "Sign in to Cloud"
+                            : (activePrinterInfo.connect_mode === "cloud" ? "Printer in Cloud Mode" : "Needs Access Code");
+                        stateEl.innerText = `${modePrefix} • ${shortName}${nick}: ${sub}`;
                         dotEl.style.background = "#f59e0b";
                         dotEl.style.boxShadow = "0 0 8px #f59e0b";
                     } else {
-                        stateEl.innerText = `${shortName}${nick}: Offline`;
+                        stateEl.innerText = `${modePrefix} • ${shortName}${nick}: Offline`;
                         dotEl.style.background = "#ef4444";
                         dotEl.style.boxShadow = "0 0 8px #ef4444";
                     }
                 } else {
-                    badgeEl.innerText = "No Printer Profile";
+                    badgeEl.innerText = activeConnectionMode === "cloud" ? "Cloud (Sign In)" : "No Printer Profile";
                     timeLabelEl.innerText = "Est. Print Time";
-                    stateEl.innerText = "No Printer Found (LAN)";
-                    dotEl.style.background = "#64748b";
+                    stateEl.innerText = activeConnectionMode === "cloud" ? "Cloud • Sign In Required" : "No Printer Found (LAN)";
+                    dotEl.style.background = activeConnectionMode === "cloud" ? "#f59e0b" : "#64748b";
                     dotEl.style.boxShadow = "none";
                 }
 
@@ -1526,7 +1730,7 @@
             document.getElementById("printerModal").style.display = "none";
         }
 
-        function selectDiscoveredPrinter(ip, serial, modelName) {
+        function selectDiscoveredPrinter(ip, serial, modelName, printerName = "") {
             document.getElementById("printerIpInput").value = ip;
             document.getElementById("printerSerialInput").value = serial;
             document.getElementById("printerModelInput").value = modelName;
@@ -1553,12 +1757,109 @@
                 await refreshPrinterStatus(false);
                 if (data.online) {
                     closePrinterModal();
-                    appendBubble("assistant", `🖨️ Connected to **${data.active_printer.model_name}** at \`${ip}\` (${data.message}).`);
+                    appendBubble("assistant", `🖨️ Connected via **Local LAN** to **${data.active_printer.model_name}** at \`${ip}\` (${data.message}).`);
                 } else {
-                    alert(`Saved printer config, status: ${data.message || data.state}`);
+                    alert(`Saved LAN config — status: ${data.message || data.state}`);
                 }
             } catch (e) {
                 alert("Failed to update printer config: " + e.message);
+            }
+        }
+
+        async function cloudSignIn() {
+            const email = document.getElementById("cloudEmailInput").value.trim();
+            const password = document.getElementById("cloudPasswordInput").value;
+            const region = document.getElementById("cloudRegionSelect").value;
+            const accessToken = document.getElementById("cloudTokenInput").value.trim();
+
+            try {
+                const res = await fetch("/api/cloud/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ email, password, access_token: accessToken, region })
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    alert(data.detail || "Bambu Cloud login failed.");
+                    return;
+                }
+                if (data.status === "VERIFY_CODE_REQUIRED") {
+                    document.getElementById("cloudVerifyGroup").style.display = "flex";
+                    document.getElementById("cloudCodeInput").focus();
+                    alert(data.message || "Enter the 6-digit verification code sent to your email.");
+                } else if (data.status === "AUTHENTICATED") {
+                    document.getElementById("cloudVerifyGroup").style.display = "none";
+                    await refreshPrinterStatus(false);
+                    appendBubble("assistant", `☁️ Signed in to **Bambu Cloud** (${email || 'token'}). Found ${(data.devices || []).length} bound printer(s).`);
+                } else {
+                    alert(data.error || "Bambu Cloud login failed.");
+                }
+            } catch (e) {
+                alert("Bambu Cloud login error: " + e.message);
+            }
+        }
+
+        async function cloudVerifyCode() {
+            const email = document.getElementById("cloudEmailInput").value.trim();
+            const code = document.getElementById("cloudCodeInput").value.trim();
+            const region = document.getElementById("cloudRegionSelect").value;
+            if (!code) {
+                alert("Enter the 6-digit verification code from your email.");
+                return;
+            }
+            try {
+                const res = await fetch("/api/cloud/verify", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ email, code, region })
+                });
+                const data = await res.json();
+                if (data.status === "AUTHENTICATED") {
+                    document.getElementById("cloudVerifyGroup").style.display = "none";
+                    await refreshPrinterStatus(false);
+                    appendBubble("assistant", `☁️ Verified & signed in to **Bambu Cloud** (${email}). Found ${(data.devices || []).length} bound printer(s).`);
+                } else {
+                    alert(data.error || "Verification failed.");
+                }
+            } catch (e) {
+                alert("Verification error: " + e.message);
+            }
+        }
+
+        async function cloudSignOut() {
+            await fetch("/api/cloud/logout", { method: "POST" });
+            await refreshPrinterStatus(false);
+        }
+
+        async function selectCloudDevice(serial, modelName, name) {
+            try {
+                const res = await fetch("/api/cloud/select-device", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ serial, model_name: modelName, name })
+                });
+                const data = await res.json();
+                await refreshPrinterStatus(false);
+                loadPrintSettings();
+                closePrinterModal();
+                appendBubble("assistant", `☁️ Active Cloud printer set to **${modelName}** (${name || serial}) — status: ${data.message || data.state}.`);
+            } catch (e) {
+                alert("Failed to select Cloud printer: " + e.message);
+            }
+        }
+
+        async function openInBambuConnect() {
+            try {
+                const res = await fetch("/api/bambu-connect-url");
+                const data = await res.json();
+                if (!res.ok) {
+                    alert(data.detail || "Slice the model first before opening in Bambu Connect.");
+                    return;
+                }
+                window.location.href = data.url;
+                appendBubble("assistant", `🚀 Handing off \`${data.filename}\` to **Bambu Connect** (or download via the **.3MF** button in the top bar).`);
+            } catch (e) {
+                alert("Failed to open Bambu Connect: " + e.message);
             }
         }
 
@@ -1985,11 +2286,17 @@
                     return;
                 }
                 if (data.success) {
-                    appendBubble("assistant", `🖨️ **Print sent to ${targetName}**: \`${data.remote_path || data.filename}\` (${data.status}).`);
+                    appendBubble("assistant", `🖨️ **Print sent to ${targetName}** (${data.mode || activeConnectionMode}): \`${data.remote_path || data.filename}\` (${data.status}).`);
                     alert(`Print Job Status: ${data.status} (${data.remote_path || data.filename})`);
                 } else {
                     const errText = data.error || data.status || "Unknown error";
-                    appendBubble("assistant", `⚠️ **Print dispatch failed**: ${errText}`);
+                    const fallbackHtml = data.fallback_available
+                        ? `<div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">
+                               <button class="btn-action-ghost" onclick="openInBambuConnect()">Open in Bambu Connect</button>
+                               <a href="/api/model.3mf" class="btn-action-ghost" download style="text-decoration:none;">Download .gcode.3mf</a>
+                           </div>`
+                        : "";
+                    appendBubble("assistant", `⚠️ **Print dispatch failed**: ${errText}${fallbackHtml}`);
                     alert(`Print Dispatch Failed: ${errText}`);
                 }
             } catch (err) {

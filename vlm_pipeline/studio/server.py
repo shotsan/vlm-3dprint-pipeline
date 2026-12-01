@@ -102,7 +102,9 @@ if cad_dir.exists():
         }
 vlm_client = VLMClient()
 slicer = HeadlessSlicer()
-bambu = BambuPrinterController()
+bambu = BambuPrinterController(cloud_session_file=SESSION_DIR / "bambu_cloud_session.json")
+if bambu.cloud.is_authenticated:
+    bambu.set_mode("cloud")
 printer_discovery = BambuDiscoveryService()
 printer_discovery.start()
 
@@ -506,22 +508,150 @@ async def download_step():
     return FileResponse(state.step_path, media_type="application/step", filename=f"{part_name}.step")
 
 
+@app.get("/api/model.3mf")
+async def download_3mf():
+    """Serves the sliced .gcode.3mf archive ready for Bambu Connect / Bambu Studio / SD card."""
+    if not state.sliced_3mf_path or not state.sliced_3mf_path.exists():
+        raise HTTPException(status_code=404, detail="No sliced .gcode.3mf file available. Click 'Slice Model' first.")
+    return FileResponse(
+        state.sliced_3mf_path,
+        media_type="application/vnd.ms-package.3dmanufacturing-3dmodel+xml",
+        filename=state.sliced_3mf_path.name,
+    )
+
+
+@app.get("/api/bambu-connect-url")
+async def get_bambu_connect_url():
+    """Returns the official Bambu Connect deep-link URL for signed Cloud printing."""
+    if not state.sliced_3mf_path or not state.sliced_3mf_path.exists():
+        raise HTTPException(status_code=400, detail="Slice the model first before opening in Bambu Connect.")
+    from urllib.parse import quote
+    abs_path = str(state.sliced_3mf_path.resolve())
+    name = state.sliced_3mf_path.name
+    url = f"bambu-connect://import-file?path={quote(abs_path)}&name={quote(name)}&version=1.0.0"
+    return {
+        "url": url,
+        "file_path": abs_path,
+        "filename": name,
+    }
+
+
+class PrinterModeUpdate(BaseModel):
+    mode: str  # "lan" or "cloud"
+
+
+@app.post("/api/printer/mode")
+async def set_printer_mode(req: PrinterModeUpdate):
+    """Switches active printer connection mode between Local LAN and Bambu Cloud."""
+    if req.mode not in ("lan", "cloud"):
+        raise HTTPException(status_code=400, detail="Mode must be 'lan' or 'cloud'.")
+    bambu.set_mode(req.mode)
+    return await get_printer_status(rescan=False)
+
+
 class PrinterConfigUpdate(BaseModel):
     ip: str
     serial: str
     access_code: str = ""
     model_name: str = ""
+    printer_name: str = ""
 
 
 @app.post("/api/printer-config")
 async def update_printer_config(req: PrinterConfigUpdate):
-    """Configures the active Bambu Lab printer target at runtime."""
+    """Configures the active Bambu Lab printer target for Local LAN mode."""
     model_name = req.model_name.strip()
     bambu.configure(
         ip=req.ip.strip(),
         serial=req.serial.strip(),
         access_code=req.access_code.strip(),
-        model_name=model_name
+        model_name=model_name,
+        printer_name=req.printer_name.strip(),
+        connection_mode="lan",
+    )
+    if model_name and model_name in list_available_printers() and state.print_settings.printer_model != model_name:
+        state.print_settings.printer_model = model_name
+        _save_print_settings()
+    return await get_printer_status(rescan=False)
+
+
+class CloudLoginRequest(BaseModel):
+    email: str = ""
+    password: str = ""
+    access_token: str = ""
+    region: str = "global"
+
+
+@app.post("/api/cloud/login")
+async def cloud_login(req: CloudLoginRequest):
+    """Signs in to Bambu Cloud (email/password or direct access token) without needing LAN Only Mode."""
+    if req.access_token.strip():
+        res = bambu.cloud.set_token(req.access_token.strip(), region=req.region, email=req.email)
+    else:
+        if not req.email.strip() or not req.password:
+            raise HTTPException(status_code=400, detail="Provide Bambu Cloud email & password, or an access token.")
+        res = bambu.cloud.login(req.email.strip(), req.password, region=req.region)
+
+    if res.get("status") == "AUTHENTICATED":
+        bambu.set_mode("cloud")
+        devices = res.get("devices") or []
+        if devices and not bambu.serial:
+            first = devices[0]
+            bambu.configure(
+                serial=first.get("serial", ""),
+                model_name=first.get("model_name", ""),
+                printer_name=first.get("name", ""),
+                connection_mode="cloud",
+            )
+    return res
+
+
+class CloudVerifyRequest(BaseModel):
+    email: str
+    code: str
+    region: str = "global"
+
+
+@app.post("/api/cloud/verify")
+async def cloud_verify(req: CloudVerifyRequest):
+    """Completes Bambu Cloud login with the 6-digit email verification code."""
+    res = bambu.cloud.verify_code(req.email.strip(), req.code.strip(), region=req.region)
+    if res.get("status") == "AUTHENTICATED":
+        bambu.set_mode("cloud")
+        devices = res.get("devices") or []
+        if devices and not bambu.serial:
+            first = devices[0]
+            bambu.configure(
+                serial=first.get("serial", ""),
+                model_name=first.get("model_name", ""),
+                printer_name=first.get("name", ""),
+                connection_mode="cloud",
+            )
+    return res
+
+
+@app.post("/api/cloud/logout")
+async def cloud_logout():
+    """Logs out of Bambu Cloud and removes the local session token."""
+    bambu.cloud.logout()
+    return await get_printer_status(rescan=False)
+
+
+class CloudDeviceSelectRequest(BaseModel):
+    serial: str
+    model_name: str = ""
+    name: str = ""
+
+
+@app.post("/api/cloud/select-device")
+async def cloud_select_device(req: CloudDeviceSelectRequest):
+    """Selects a bound Bambu Cloud printer and switches to Cloud mode."""
+    model_name = req.model_name.strip()
+    bambu.configure(
+        serial=req.serial.strip(),
+        model_name=model_name,
+        printer_name=req.name.strip(),
+        connection_mode="cloud",
     )
     if model_name and model_name in list_available_printers() and state.print_settings.printer_model != model_name:
         state.print_settings.printer_model = model_name
@@ -531,7 +661,7 @@ async def update_printer_config(req: PrinterConfigUpdate):
 
 @app.post("/api/print")
 async def trigger_print():
-    """Dispatches the sliced 3MF project over local LAN using active PrintSettings."""
+    """Dispatches the sliced 3MF project via active mode (Local LAN or Bambu Cloud) using PrintSettings."""
     if not state.sliced_3mf_path or not state.sliced_3mf_path.exists():
         raise HTTPException(
             status_code=400,
@@ -540,11 +670,21 @@ async def trigger_print():
                 "Click 'Slice Model' first."
             )
         )
-    if not bambu.ip or not bambu.serial or not bambu.access_code:
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot dispatch: Printer IP, Serial, and LAN Access Code are not configured."
-        )
+
+    if bambu.connection_mode == "cloud":
+        if not bambu.cloud.is_authenticated:
+            raise HTTPException(
+                status_code=400,
+                detail="Not signed in to Bambu Cloud. Sign in via the Printer dialog, or use Download .3MF / Bambu Connect."
+            )
+        if not bambu.serial:
+            raise HTTPException(status_code=400, detail="Select a Bambu Cloud printer first.")
+    else:
+        if not bambu.ip or not bambu.serial or not bambu.access_code:
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot dispatch via LAN: Printer IP, Serial, and 8-digit LAN Access Code are required."
+            )
 
     res = bambu.print_model(
         state.sliced_3mf_path,
@@ -556,14 +696,14 @@ async def trigger_print():
 
 @app.get("/api/printer-status")
 async def get_printer_status(rescan: bool = False):
-    """Returns real LAN-discovered Bambu printers and live MQTT connection state (never fabricated)."""
+    """Returns real dual-mode (LAN SSDP + Bambu Cloud) printer discovery and live connection status."""
     discovered = printer_discovery.get_printers(rescan_if_empty=rescan)
 
-    # Auto-bind discovered IP/serial/model if user hasn't explicitly configured one yet
+    # Auto-bind discovered LAN printer metadata if nothing bound yet
     active_discovered = None
     if bambu.serial:
         for p in discovered:
-            if p.get("serial") == bambu.serial or p.get("ip") == bambu.ip:
+            if p.get("serial") == bambu.serial or (bambu.ip and p.get("ip") == bambu.ip):
                 active_discovered = p
                 break
     elif discovered:
@@ -573,25 +713,124 @@ async def get_printer_status(rescan: bool = False):
             ip=active_discovered.get("ip", ""),
             serial=active_discovered.get("serial", ""),
             access_code=bambu.access_code,
-            model_name=disc_model
+            model_name=disc_model,
+            printer_name=active_discovered.get("name", ""),
         )
         if disc_model and disc_model in list_available_printers() and not PRINT_SETTINGS_FILE.exists():
             state.print_settings.printer_model = disc_model
 
+    # Gather real Bambu Cloud info if signed in
+    cloud_devices: List[Dict[str, Any]] = []
+    cloud_error: Optional[str] = None
+    if bambu.cloud.is_authenticated:
+        dev_res = bambu.cloud.get_devices()
+        cloud_devices = dev_res.get("devices", [])
+        cloud_error = dev_res.get("error")
+
+    cloud_meta = {
+        "authenticated": bambu.cloud.is_authenticated,
+        "email": bambu.cloud.email,
+        "region": bambu.cloud.region,
+        "uid": bambu.cloud.uid,
+        "devices": cloud_devices,
+        "error": cloud_error,
+    }
+
+    mode = bambu.connection_mode
+
+    # --- CLOUD MODE ---
+    if mode == "cloud":
+        matched_cloud = None
+        for d in cloud_devices:
+            if bambu.serial and d.get("serial") == bambu.serial:
+                matched_cloud = d
+                break
+        if matched_cloud is None and cloud_devices:
+            matched_cloud = cloud_devices[0]
+            bambu.configure(
+                serial=matched_cloud.get("serial", ""),
+                model_name=matched_cloud.get("model_name", ""),
+                printer_name=matched_cloud.get("name", ""),
+                connection_mode="cloud",
+            )
+
+        if not bambu.cloud.is_authenticated:
+            active_info = None
+            if active_discovered:
+                active_info = {
+                    "ip": active_discovered.get("ip", ""),
+                    "serial": active_discovered.get("serial", ""),
+                    "name": active_discovered.get("name", ""),
+                    "model_code": active_discovered.get("model_code", ""),
+                    "model_name": active_discovered.get("model_name", "Bambu Lab Printer"),
+                    "connect_mode": active_discovered.get("connect_mode", "cloud"),
+                    "firmware": active_discovered.get("firmware", ""),
+                    "has_access_code": bool(bambu.access_code),
+                }
+            return {
+                "connection_mode": "cloud",
+                "state": "AUTH_REQUIRED",
+                "online": False,
+                "active_printer": active_info,
+                "discovered_printers": discovered,
+                "cloud": cloud_meta,
+                "mqtt": None,
+                "message": "Cloud Mode — sign in to your Bambu Lab account (or use Bambu Connect / .3MF download)",
+            }
+
+        if not bambu.serial and not matched_cloud:
+            return {
+                "connection_mode": "cloud",
+                "state": "NO_PRINTER",
+                "online": False,
+                "active_printer": None,
+                "discovered_printers": discovered,
+                "cloud": cloud_meta,
+                "mqtt": None,
+                "message": cloud_error or "Signed in to Bambu Cloud — no bound printers found",
+            }
+
+        active_info = {
+            "ip": active_discovered.get("ip", "") if active_discovered else bambu.ip,
+            "serial": bambu.serial or (matched_cloud.get("serial", "") if matched_cloud else ""),
+            "name": bambu.printer_name or (matched_cloud.get("name", "") if matched_cloud else ""),
+            "model_code": matched_cloud.get("model_code", "") if matched_cloud else (active_discovered.get("model_code", "") if active_discovered else ""),
+            "model_name": bambu.model_name or (matched_cloud.get("model_name", "") if matched_cloud else "Bambu Lab Printer"),
+            "connect_mode": "cloud",
+            "firmware": active_discovered.get("firmware", "") if active_discovered else "",
+            "has_access_code": bool(bambu.access_code),
+        }
+
+        mqtt_status = bambu.get_status(timeout_sec=3)
+        is_online = bool(mqtt_status.get("online"))
+        return {
+            "connection_mode": "cloud",
+            "state": "ONLINE" if is_online else "OFFLINE",
+            "online": is_online,
+            "active_printer": active_info,
+            "discovered_printers": discovered,
+            "cloud": cloud_meta,
+            "mqtt": mqtt_status,
+            "message": mqtt_status.get("gcode_state", "ONLINE") if is_online else mqtt_status.get("error", "Offline in Bambu Cloud"),
+        }
+
+    # --- LOCAL LAN MODE ---
     if not bambu.ip and not active_discovered:
         return {
+            "connection_mode": "lan",
             "state": "NO_PRINTER",
             "online": False,
             "active_printer": None,
             "discovered_printers": discovered,
+            "cloud": cloud_meta,
             "mqtt": None,
-            "message": "No Bambu Lab printer discovered on LAN"
+            "message": "No Bambu Lab printer discovered on LAN",
         }
 
     active_info = {
         "ip": bambu.ip or (active_discovered.get("ip") if active_discovered else ""),
         "serial": bambu.serial or (active_discovered.get("serial") if active_discovered else ""),
-        "name": active_discovered.get("name", "") if active_discovered else "",
+        "name": bambu.printer_name or (active_discovered.get("name", "") if active_discovered else ""),
         "model_code": active_discovered.get("model_code", "") if active_discovered else "",
         "model_name": bambu.model_name or (active_discovered.get("model_name") if active_discovered else "Bambu Lab Printer"),
         "connect_mode": active_discovered.get("connect_mode", "unknown") if active_discovered else "manual",
@@ -600,30 +839,34 @@ async def get_printer_status(rescan: bool = False):
     }
 
     if not bambu.access_code:
-        mode = active_info["connect_mode"]
+        disc_mode = active_info["connect_mode"]
         msg = (
-            f"Discovered on LAN ({mode} mode) — enter LAN Access Code to connect"
-            if mode != "unknown"
-            else "Discovered on LAN — enter LAN Access Code to connect"
+            f"Discovered on LAN (printer in {disc_mode} mode) — enter LAN Access Code or switch to Cloud Mode"
+            if disc_mode != "unknown"
+            else "Discovered on LAN — enter 8-digit LAN Access Code to connect"
         )
         return {
+            "connection_mode": "lan",
             "state": "DISCOVERED",
             "online": False,
             "active_printer": active_info,
             "discovered_printers": discovered,
+            "cloud": cloud_meta,
             "mqtt": None,
-            "message": msg
+            "message": msg,
         }
 
     mqtt_status = bambu.get_status(timeout_sec=3)
     is_online = bool(mqtt_status.get("online"))
     return {
+        "connection_mode": "lan",
         "state": "ONLINE" if is_online else "OFFLINE",
         "online": is_online,
         "active_printer": active_info,
         "discovered_printers": discovered,
+        "cloud": cloud_meta,
         "mqtt": mqtt_status,
-        "message": mqtt_status.get("gcode_state", "ONLINE") if is_online else mqtt_status.get("error", "Unreachable")
+        "message": mqtt_status.get("gcode_state", "ONLINE") if is_online else mqtt_status.get("error", "Unreachable"),
     }
 
 
