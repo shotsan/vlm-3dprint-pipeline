@@ -1,7 +1,9 @@
-"""Declarative Assembly Graph Schema.
+"""Declarative CAD & Assembly Graph Schema.
 
-The VLM only emits instances of this strictly-typed AST.
-It never writes raw geometry or bmesh code directly.
+Supports:
+- GenerativeCADPlan: explicit 3D multi-station LOFT, SWEEP, REVOLVE, EXTRUDE, PLANE_CUT features
+  with arbitrary 3D station origin, normal, x_dir, and symmetric mirroring.
+- AssemblyPlan: precision parametric CSG component assemblies.
 """
 
 from typing import List, Dict, Any, Literal, Optional
@@ -13,11 +15,11 @@ from vlm_pipeline.library.catalog import COMPONENT_CATALOG
 class Transform3D(BaseModel):
     """Spatial placement in millimeters and degrees."""
     translation_mm: List[float] = Field(
-        default=[0.0, 0.0, 0.0],
+        default_factory=lambda: [0.0, 0.0, 0.0],
         description="[x, y, z] position in millimeters"
     )
     rotation_deg: List[float] = Field(
-        default=[0.0, 0.0, 0.0],
+        default_factory=lambda: [0.0, 0.0, 0.0],
         description="[rx, ry, rz] Euler rotation in degrees"
     )
 
@@ -51,7 +53,6 @@ class ComponentInstance(BaseModel):
             valid_types = list(COMPONENT_CATALOG.keys())
             raise ValueError(f"Unknown component_type '{self.component_type}'. Must be one of: {valid_types}")
 
-        # Check parameter bounds
         for param in comp_def.parameters:
             val = self.parameters.get(param.name, param.default)
             if param.min_val is not None and val < param.min_val:
@@ -62,70 +63,13 @@ class ComponentInstance(BaseModel):
                 raise ValueError(
                     f"Parameter '{param.name}' ({val}) exceeds maximum allowed ({param.max_val} {param.unit})"
                 )
-            # Ensure filled
             self.parameters[param.name] = val
 
         return self
 
 
-# =============================================================================
-# GENERATIVE CAD FEATURE TREE SCHEMA (Continuous Sketches & Atomic 3D Operators)
-# =============================================================================
-
-class SketchProfile(BaseModel):
-    """A planar 2D sketch profile defined by shape, parameters, or spline points."""
-    plane: Literal["XY", "XZ", "YZ"] = "XY"
-    offset_mm: float = Field(default=0.0, description="Offset along plane normal (e.g. Z elevation for XY plane)")
-    shape: Literal["spline", "polygon", "circle", "ellipse", "rectangle"] = "spline"
-    points: List[List[float]] = Field(default_factory=list, description="2D control points [[x, y], ...]")
-    parameters: Dict[str, Any] = Field(default_factory=dict, description="radius, x_radius, y_radius, width, height, etc.")
-
-
-class GenerativeFeature(BaseModel):
-    """An atomic generative 3D operation (Loft, Revolve, Sweep, Extrude) in the CAD feature tree."""
-    feature_id: str
-    operation: Literal["LOFT", "REVOLVE", "SWEEP", "EXTRUDE", "PLANE_CUT", "ORGANIC_SHAPE"]
-    boolean: Literal["BASE", "UNION", "DIFFERENCE", "INTERSECT"] = "UNION"
-    profiles: List[SketchProfile] = Field(default_factory=list, description="Sketches for LOFT (multiple) or EXTRUDE/REVOLVE/SWEEP (single)")
-    path_points: List[List[float]] = Field(default_factory=list, description="3D trajectory path for SWEEP [[x, y, z], ...]")
-    revolve_axis: Literal["X", "Y", "Z"] = "Z"
-    revolve_angle_deg: float = 360.0
-    extrude_depth: float = 10.0
-    extrude_both: bool = False
-    cut_plane: Literal["XY", "XZ", "YZ"] = "XY"
-    cut_offset: float = 0.0
-    organic_type: Optional[str] = None  # e.g. "bird_figurine", "revolved_vessel"
-    organic_parameters: Dict[str, Any] = Field(default_factory=dict)
-    transform: Transform3D = Field(default_factory=Transform3D)
-
-
-class GenerativeCADPlan(BaseModel):
-    """Complete declarative generative CAD plan supporting arbitrary organic & mechanical geometry."""
-    part_name: str
-    description: str
-    target_material: str = "PLA"
-    features: List[GenerativeFeature] = Field(
-        min_length=1,
-        description="Ordered sequence of generative CAD features"
-    )
-
-    @model_validator(mode="after")
-    def validate_features(self):
-        if self.features[0].boolean != "BASE":
-            self.features[0].boolean = "BASE"
-
-        # Bambu P1S Build Volume Check (256 x 256 x 256 mm)
-        for feat in self.features:
-            tx, ty, tz = feat.transform.translation_mm
-            if abs(tx) > 128 or abs(ty) > 128 or tz < -5 or tz > 256:
-                raise ValueError(
-                    f"Feature '{feat.feature_id}' position [{tx}, {ty}, {tz}] exceeds Bambu P1S bed envelope (256x256x256mm)"
-                )
-        return self
-
-
 class AssemblyPlan(BaseModel):
-    """Complete declarative assembly plan."""
+    """Complete declarative mechanical assembly plan."""
     part_name: str
     description: str
     target_material: str = "PLA"
@@ -136,39 +80,59 @@ class AssemblyPlan(BaseModel):
 
     @model_validator(mode="after")
     def validate_assembly(self):
-        # Enforce that the first component is the BASE
         if self.components[0].operation != "BASE":
             self.components[0].operation = "BASE"
 
-        # Bambu P1S Build Volume Check (256 x 256 x 256 mm)
         for comp in self.components:
             tx, ty, tz = comp.transform.translation_mm
             if abs(tx) > 128 or abs(ty) > 128 or tz < -5 or tz > 256:
                 raise ValueError(
-                    f"Component '{comp.instance_id}' position [{tx}, {ty}, {tz}] exceeds Bambu P1S bed envelope (256x256x256mm)"
+                    f"Component '{comp.instance_id}' position [{tx}, {ty}, {tz}] exceeds build bed envelope (256x256x256mm)"
                 )
         return self
 
 
 # =============================================================================
-# GENERATIVE CAD FEATURE TREE SCHEMA (Continuous Sketches & Atomic 3D Operators)
+# GENERATIVE CAD FEATURE TREE SCHEMA (Explicit 3D Sketches & Atomic Operators)
 # =============================================================================
 
 class SketchProfile(BaseModel):
-    """A planar 2D sketch profile defined by shape, parameters, or spline points."""
+    """A 2D cross-section sketch placed on an arbitrary 3D plane (origin + normal) or cardinal plane."""
+    # Explicit 3D placement (preferred for freeform organic lofts)
+    origin: Optional[List[float]] = Field(
+        default=None,
+        description="Optional 3D center [x, y, z] in mm. Overrides plane/offset_mm when provided."
+    )
+    normal: Optional[List[float]] = Field(
+        default=None,
+        description="Optional 3D plane normal [nx, ny, nz] (loft tangent direction). Defaults to [0, 0, 1]."
+    )
+    x_dir: Optional[List[float]] = Field(
+        default=None,
+        description="Optional 3D local X-axis hint [xx, xy, xz] for ellipse/rectangle orientation."
+    )
+    # Cardinal plane placement (backwards compatible)
     plane: Literal["XY", "XZ", "YZ"] = "XY"
-    offset_mm: float = Field(default=0.0, description="Offset along plane normal (e.g. Z elevation for XY plane)")
-    shape: Literal["spline", "polygon", "circle", "ellipse", "rectangle"] = "spline"
-    points: List[List[float]] = Field(default_factory=list, description="2D control points [[x, y], ...]")
-    parameters: Dict[str, Any] = Field(default_factory=dict, description="radius, x_radius, y_radius, width, height, etc.")
+    offset_mm: float = Field(default=0.0, description="Offset along cardinal plane normal when origin is not set")
+    shape: Literal["spline", "polygon", "circle", "ellipse", "rectangle", "rounded_rect"] = "ellipse"
+    points: List[List[float]] = Field(default_factory=list, description="2D control points [[x, y], ...] for spline/polygon")
+    parameters: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="Shape dimensions: ellipse(x_radius, y_radius), circle(radius), rectangle(width, height), rounded_rect(width, height, radius)"
+    )
 
 
 class GenerativeFeature(BaseModel):
-    """An atomic generative 3D operation (Loft, Revolve, Sweep, Extrude) in the CAD feature tree."""
+    """An atomic generative 3D operation (LOFT, REVOLVE, SWEEP, EXTRUDE, PLANE_CUT) in the CAD feature tree."""
     feature_id: str
     operation: Literal["LOFT", "REVOLVE", "SWEEP", "EXTRUDE", "PLANE_CUT", "ORGANIC_SHAPE"]
     boolean: Literal["BASE", "UNION", "DIFFERENCE", "INTERSECT"] = "UNION"
-    profiles: List[SketchProfile] = Field(default_factory=list, description="Sketches for LOFT (multiple) or EXTRUDE/REVOLVE/SWEEP (single)")
+    profiles: List[SketchProfile] = Field(
+        default_factory=list,
+        description="Explicit 3D cross-section stations for LOFT (2+), or single sketch for EXTRUDE/REVOLVE/SWEEP"
+    )
+    ruled: bool = Field(default=False, description="Use straight ruled transitions between LOFT stations instead of smooth B-spline")
+    mirror_y: bool = Field(default=False, description="Mirror this feature symmetrically across the XZ plane (y -> -y) for paired limbs/ears/wings")
     path_points: List[List[float]] = Field(default_factory=list, description="3D trajectory path for SWEEP [[x, y, z], ...]")
     revolve_axis: Literal["X", "Y", "Z"] = "Z"
     revolve_angle_deg: float = 360.0
@@ -176,9 +140,26 @@ class GenerativeFeature(BaseModel):
     extrude_both: bool = False
     cut_plane: Literal["XY", "XZ", "YZ"] = "XY"
     cut_offset: float = 0.0
-    organic_type: Optional[str] = None  # e.g. "bird_figurine", "revolved_vessel"
+    organic_type: Optional[str] = None  # Legacy fallback only; prompts do not use this
     organic_parameters: Dict[str, Any] = Field(default_factory=dict)
     transform: Transform3D = Field(default_factory=Transform3D)
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_feature_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            b = str(data.get("boolean", "UNION")).upper()
+            if b in ["ADD", "JOIN", "FUSE"]:
+                data["boolean"] = "UNION"
+            elif b in ["SUBTRACT", "SUBTRACTION", "CUT"]:
+                data["boolean"] = "DIFFERENCE"
+            elif b == "INTERSECTION":
+                data["boolean"] = "INTERSECT"
+            elif b in ["BASE", "UNION", "DIFFERENCE", "INTERSECT"]:
+                data["boolean"] = b
+            else:
+                data["boolean"] = "UNION"
+        return data
 
 
 class GenerativeCADPlan(BaseModel):
@@ -188,7 +169,7 @@ class GenerativeCADPlan(BaseModel):
     target_material: str = "PLA"
     features: List[GenerativeFeature] = Field(
         min_length=1,
-        description="Ordered sequence of generative CAD features"
+        description="Ordered sequence of explicit generative CAD features"
     )
 
     @model_validator(mode="after")
@@ -196,11 +177,10 @@ class GenerativeCADPlan(BaseModel):
         if self.features[0].boolean != "BASE":
             self.features[0].boolean = "BASE"
 
-        # Bambu P1S Build Volume Check (256 x 256 x 256 mm)
         for feat in self.features:
             tx, ty, tz = feat.transform.translation_mm
             if abs(tx) > 128 or abs(ty) > 128 or tz < -5 or tz > 256:
                 raise ValueError(
-                    f"Feature '{feat.feature_id}' position [{tx}, {ty}, {tz}] exceeds Bambu P1S bed envelope (256x256x256mm)"
+                    f"Feature '{feat.feature_id}' position [{tx}, {ty}, {tz}] exceeds build bed envelope (256x256x256mm)"
                 )
         return self

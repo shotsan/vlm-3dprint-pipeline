@@ -66,31 +66,53 @@ class DeterministicTaskFlow:
     ) -> Any:
         """State 1: Constrained slot-filling into AssemblyPlan or GenerativeCADPlan."""
         if mode in ["generative", "hybrid"]:
-            sys_prompt = """You are a CAD Systems Architect specializing in Freeform Organic CAD and Continuous B-Spline lofts.
-You construct smooth, continuous boundary representations (B-Rep) for organic forms (figurines, botanical shapes, animals, ergonomic handles).
-RULES:
-1. Target Printer: Bambu Lab P1S (Build volume: 256x256x256 mm).
-2. For organic animal or botanical forms, use operation: "ORGANIC_SHAPE" with organic_type ("organic_dog", "rose_flower", "bird_figurine", "revolved_vessel") or continuous multi-section lofts.
-3. Return ONLY valid JSON matching the GenerativeCADPlan schema. Zero conversational text outside JSON.
-"""
-            user_prompt = f"""Generate the freeform organic CAD plan for this request.
-User Guidance / Critical Dimensions: {user_guidance}
+            sys_prompt = """You are an expert Computational CAD Designer specializing in Freeform Organic B-Rep modeling (OpenCASCADE / build123d).
+You construct smooth, anatomically accurate, watertight 3D sculptures and ergonomic forms using explicit multi-section 3D LOFT, SWEEP, REVOLVE, and EXTRUDE features.
 
-Return a valid JSON object matching:
+RULES:
+1. Build envelope: 256 x 256 x 256 mm, resting flat on Z = 0.
+2. NEVER use hardcoded macro shortcuts or `ORGANIC_SHAPE`. ALWAYS define EVERY body part / anatomical feature explicitly using `"operation": "LOFT"` (with 4-14 progressive 3D `profiles`), `"REVOLVE"`, `"SWEEP"`, or `"EXTRUDE"`.
+3. Every `LOFT` profile MUST specify explicit 3D coordinates:
+   - `"origin": [x, y, z]` (mm)
+   - `"normal": [nx, ny, nz]` (loft tangent direction along the spine/limb/curve)
+   - `"x_dir": [xx, xy, xz]` (optional axis orientation for ellipse/rectangle)
+   - `"shape": "ellipse" | "circle" | "rounded_rect" | "spline" | "polygon"`
+   - `"parameters": {"x_radius": ..., "y_radius": ...}` (or `radius`, `width`/`height`)
+4. For paired symmetric parts (left/right legs, ears, wings, arms), set `"mirror_y": true` and place stations on `y > 0` — the compiler mirrors across XZ automatically.
+5. SEAMLESS JUNCTIONS (CRITICAL): Every limb, neck, ear, or tail MUST seat deeply and smoothly INSIDE its parent body's curved circumference — taper its top/root station inward (`y_center + radius < parent_surface_y`) so NO flat cap or shelf ever protrudes outside the torso or head!
+6. Round off nose/tail/torso tips using small closing stations (`radius ~ 1.0-1.5mm`) so ends look sculpted rather than flat-cut.
+7. Return ONLY valid JSON matching the GenerativeCADPlan schema. Zero markdown prose outside JSON.
+"""
+            user_prompt = f"""Design the complete freeform organic 3D CAD feature tree for this request with explicit 3D loft stations for every part.
+User Request / Guidance: {user_guidance}
+
+Return a valid JSON object matching this GenerativeCADPlan schema:
 {{
-  "part_name": "organic_dog_sculpture",
-  "description": "Continuous B-spline lofted canine sculpture",
+  "part_name": "descriptive_snake_case_name",
+  "description": "Brief description of the sculpted geometry",
   "target_material": "PLA",
   "features": [
     {{
-      "feature_id": "dog_body",
-      "operation": "ORGANIC_SHAPE",
+      "feature_id": "main_body",
+      "operation": "LOFT",
       "boolean": "BASE",
-      "organic_type": "organic_dog",
-      "organic_parameters": {{
-        "height_mm": 75.0,
-        "has_base": true
-      }}
+      "ruled": false,
+      "mirror_y": false,
+      "profiles": [
+        {{"origin": [-30.0, 0.0, 45.0], "normal": [1.0, 0.0, 0.0], "x_dir": [0.0, 1.0, 0.0], "shape": "ellipse", "parameters": {{"x_radius": 2.0, "y_radius": 2.0}}}},
+        {{"origin": [0.0, 0.0, 45.0], "normal": [1.0, 0.0, 0.0], "x_dir": [0.0, 1.0, 0.0], "shape": "ellipse", "parameters": {{"x_radius": 12.0, "y_radius": 11.0}}}},
+        {{"origin": [30.0, 0.0, 45.0], "normal": [1.0, 0.0, 0.0], "x_dir": [0.0, 1.0, 0.0], "shape": "ellipse", "parameters": {{"x_radius": 2.0, "y_radius": 2.0}}}}
+      ]
+    }},
+    {{
+      "feature_id": "paired_limb",
+      "operation": "LOFT",
+      "boolean": "UNION",
+      "mirror_y": true,
+      "profiles": [
+        {{"origin": [15.0, 4.0, 46.0], "normal": [0.0, 0.0, 1.0], "x_dir": [1.0, 0.0, 0.0], "shape": "ellipse", "parameters": {{"x_radius": 5.0, "y_radius": 4.0}}}},
+        {{"origin": [18.0, 9.0, 2.0], "normal": [0.0, 0.0, 1.0], "x_dir": [1.0, 0.0, 0.0], "shape": "ellipse", "parameters": {{"x_radius": 4.0, "y_radius": 3.5}}}}
+      ]
     }}
   ]
 }}

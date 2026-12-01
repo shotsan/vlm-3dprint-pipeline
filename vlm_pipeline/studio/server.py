@@ -60,16 +60,36 @@ class SessionState:
 state = SessionState()
 
 PRINT_SETTINGS_FILE = SESSION_DIR / "print_settings.json"
+ACTIVE_PLAN_FILE = SESSION_DIR / "active_plan.json"
 if PRINT_SETTINGS_FILE.exists():
     try:
         state.print_settings = PrintSettings(**json.loads(PRINT_SETTINGS_FILE.read_text(encoding="utf-8")))
     except Exception:
         state.print_settings = PrintSettings()
 
+if ACTIVE_PLAN_FILE.exists():
+    try:
+        _plan_data = json.loads(ACTIVE_PLAN_FILE.read_text(encoding="utf-8"))
+        if "features" in _plan_data:
+            from vlm_pipeline.workflow.schema import GenerativeCADPlan
+            state.assembly_plan = GenerativeCADPlan(**_plan_data)
+        elif "components" in _plan_data:
+            state.assembly_plan = AssemblyPlan(**_plan_data)
+    except Exception:
+        state.assembly_plan = None
+
 
 def _save_print_settings() -> None:
     try:
         PRINT_SETTINGS_FILE.write_text(state.print_settings.model_dump_json(indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _save_active_plan() -> None:
+    try:
+        if state.assembly_plan is not None and hasattr(state.assembly_plan, "model_dump_json"):
+            ACTIVE_PLAN_FILE.write_text(state.assembly_plan.model_dump_json(indent=2), encoding="utf-8")
     except Exception:
         pass
 
@@ -193,17 +213,34 @@ async def reset_session():
     state.step_path = None
     state.sliced_3mf_path = None
     state.telemetry = {}
+    if ACTIVE_PLAN_FILE.exists():
+        try:
+            ACTIVE_PLAN_FILE.unlink()
+        except OSError:
+            pass
     return {"status": "success", "message": "Session reset. Ready for new component design."}
 
 
-ITERATION_SYSTEM_PROMPT = """You are a senior CAD systems engineer modifying an existing CAD design AST.
-You receive the user's natural language request (and optional visual input) and the current CAD design JSON.
+@app.get("/api/plan")
+async def get_active_plan():
+    """Returns the live editable CAD JSON AST (explicit loft stations or mechanical assembly)."""
+    if state.assembly_plan is None:
+        return {"has_plan": False, "plan": None}
+    return {
+        "has_plan": True,
+        "plan": state.assembly_plan.model_dump() if hasattr(state.assembly_plan, "model_dump") else {},
+    }
+
+
+ITERATION_SYSTEM_PROMPT = """You are a senior computational CAD engineer modifying an existing explicit CAD JSON feature tree.
+You receive the user's feedback and the current CAD JSON.
 
 RULES:
-1. Make surgical modifications to the features or component parameters as requested.
-2. If the user requested Freeform Organic mode, output a GenerativeCADPlan with continuous B-spline lofts and organic shapes. If Precision Mechanical, output an AssemblyPlan.
-3. Maintain all physical invariants: minimum wall thickness >= 1.2mm, ISO clearances, Bambu P1S envelope.
-4. Return ONLY the complete updated CAD Plan JSON (matching GenerativeCADPlan or AssemblyPlan). No conversational text outside the JSON.
+1. Make surgical edits directly to the explicit 3D `profiles` (`origin`, `normal`, `x_dir`, `parameters`), `features`, or `components` as requested.
+2. NEVER use hardcoded `ORGANIC_SHAPE` shortcuts. In Freeform Organic / Hybrid mode, EVERY body part MUST be an explicit `LOFT`, `REVOLVE`, `SWEEP`, or `EXTRUDE` feature with explicit 3D profile stations (`origin`, `normal`, `x_dir`, `shape`, `parameters`, and optional `mirror_y: true`).
+3. Ensure seamless, gap-free junctions: every limb, neck, ear, or tail must anchor deeply inside its parent body's curved circumference with no protruding flat caps or shelves.
+4. Maintain printability: minimum wall thickness >= 1.2mm, build volume <= 256x256x256mm, flat bottom at Z = 0.
+5. Return ONLY the complete updated CAD Plan JSON (matching GenerativeCADPlan or AssemblyPlan). Zero conversational text outside JSON.
 """
 
 
@@ -338,7 +375,8 @@ Current Design AST:
                 else:
                     assistant_reply = "Updated assembly parameters."
 
-        # 2. Compile Updated Geometry via OpenCASCADE
+        # 2. Persist explicit JSON plan & Compile Updated Geometry via OpenCASCADE
+        _save_active_plan()
         cad_outputs = AssemblyCompiler.compile_to_cad(state.assembly_plan, SESSION_DIR / "cad")
         state.stl_path = cad_outputs["stl"]
         state.step_path = cad_outputs["step"]

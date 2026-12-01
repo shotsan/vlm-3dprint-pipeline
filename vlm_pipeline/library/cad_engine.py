@@ -1202,123 +1202,245 @@ class GenerativeCADBuilder:
 
         return b3d.Compound(children=parts)
 
+    @staticmethod
+    def _vec_norm(v):
+        length = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+        if length < 1e-9:
+            return (0.0, 0.0, 1.0)
+        return (v[0] / length, v[1] / length, v[2] / length)
+
     @classmethod
-    def build_generative_plan(cls, plan) -> b3d.Part:
-        """Compiles a GenerativeCADPlan into a unified OpenCASCADE B-Rep solid."""
+    def _make_profile_plane(cls, prof, mirror_y: bool = False) -> b3d.Plane:
+        """Constructs an explicit 3D build123d Plane from origin/normal/x_dir or legacy plane/offset_mm."""
+        if getattr(prof, "origin", None) is not None and len(prof.origin) == 3:
+            ox, oy, oz = float(prof.origin[0]), float(prof.origin[1]), float(prof.origin[2])
+            if mirror_y:
+                oy = -oy
+
+            raw_n = getattr(prof, "normal", None)
+            if raw_n and len(raw_n) == 3:
+                nx, ny, nz = float(raw_n[0]), float(raw_n[1]), float(raw_n[2])
+                if mirror_y:
+                    ny = -ny
+                z_dir = cls._vec_norm((nx, ny, nz))
+            else:
+                z_dir = (0.0, 0.0, 1.0)
+
+            raw_x = getattr(prof, "x_dir", None)
+            if raw_x and len(raw_x) == 3:
+                hx, hy, hz = float(raw_x[0]), float(raw_x[1]), float(raw_x[2])
+                if mirror_y:
+                    hy = -hy
+                hint_x = (hx, hy, hz)
+            else:
+                # Choose deterministic orthogonal reference axis aligned with standard CAD planes
+                if abs(z_dir[2]) > 0.9:
+                    hint_x = (1.0, 0.0, 0.0)
+                else:
+                    hint_x = (0.0, 1.0, 0.0)
+
+            dot = hint_x[0] * z_dir[0] + hint_x[1] * z_dir[1] + hint_x[2] * z_dir[2]
+            px = hint_x[0] - z_dir[0] * dot
+            py = hint_x[1] - z_dir[1] * dot
+            pz = hint_x[2] - z_dir[2] * dot
+            if math.sqrt(px * px + py * py + pz * pz) < 1e-6:
+                alt = (1.0, 0.0, 0.0) if abs(z_dir[0]) < 0.9 else (0.0, 1.0, 0.0)
+                dot2 = alt[0] * z_dir[0] + alt[1] * z_dir[1] + alt[2] * z_dir[2]
+                px = alt[0] - z_dir[0] * dot2
+                py = alt[1] - z_dir[1] * dot2
+                pz = alt[2] - z_dir[2] * dot2
+            x_dir = cls._vec_norm((px, py, pz))
+            return b3d.Plane(origin=(ox, oy, oz), x_dir=x_dir, z_dir=z_dir)
+
+        plane_obj = getattr(b3d.Plane, prof.plane).offset(prof.offset_mm)
+        if mirror_y and prof.plane == "XZ":
+            plane_obj = getattr(b3d.Plane, prof.plane).offset(-prof.offset_mm)
+        return plane_obj
+
+    @staticmethod
+    def _apply_feature_transform(solid, transform, mirror_y: bool = False):
+        """Applies optional Euler rotations and translation_mm to a compiled feature solid."""
+        if solid is None or transform is None:
+            return solid
+        rx, ry, rz = (float(x) for x in transform.rotation_deg)
+        tx, ty, tz = (float(x) for x in transform.translation_mm)
+        if mirror_y:
+            ty = -ty
+            rx = -rx
+            rz = -rz
+        res = solid
+        if abs(rx) > 1e-6:
+            res = res.rotate(b3d.Axis.X, rx)
+        if abs(ry) > 1e-6:
+            res = res.rotate(b3d.Axis.Y, ry)
+        if abs(rz) > 1e-6:
+            res = res.rotate(b3d.Axis.Z, rz)
+        if abs(tx) > 1e-6 or abs(ty) > 1e-6 or abs(tz) > 1e-6:
+            res = res.translate((tx, ty, tz))
+        return res
+
+    @classmethod
+    def _build_single_feature(cls, feat, current_part, mirror_y: bool = False):
+        """Compiles one GenerativeFeature (optionally Y-mirrored) into a build123d solid."""
+        op = feat.operation
+
+        if op == "ORGANIC_SHAPE":
+            otype = feat.organic_type or "bird_figurine"
+            params = feat.organic_parameters
+            if otype == "rose_flower":
+                feat_part = cls.build_rose_flower(
+                    bloom_diameter=params.get("bloom_diameter", 70.0),
+                    height_mm=params.get("height_mm", 45.0),
+                    has_base=params.get("has_base", True)
+                )
+            elif otype == "revolved_vessel":
+                feat_part = cls.build_revolved_vessel(
+                    height_mm=params.get("height_mm", 80.0),
+                    max_radius=params.get("max_radius", 30.0),
+                    neck_radius=params.get("neck_radius", 12.0),
+                    wall_thickness=params.get("wall_thickness", 2.4)
+                )
+            elif otype in ["organic_dog", "standing_dog", "dog_figurine", "dog"]:
+                feat_part = cls.build_organic_dog(
+                    height_mm=params.get("height_mm", 75.0),
+                    has_base=params.get("has_base", True)
+                )
+            else:
+                feat_part = cls.build_organic_bird(
+                    height_mm=params.get("height_mm", 80.0),
+                    wingspan_mm=params.get("wingspan_mm", 70.0),
+                    has_base=params.get("has_base", True)
+                )
+            return cls._apply_feature_transform(feat_part, feat.transform, mirror_y=mirror_y)
+
+        if op == "LOFT":
+            if len(feat.profiles) < 2:
+                return None
+            with b3d.BuildPart() as p:
+                for prof in feat.profiles:
+                    plane_obj = cls._make_profile_plane(prof, mirror_y=mirror_y)
+                    with b3d.BuildSketch(plane_obj):
+                        cls._create_profile_shape(prof)
+                b3d.loft(ruled=bool(getattr(feat, "ruled", False)))
+            return cls._apply_feature_transform(p.part, feat.transform, mirror_y=mirror_y)
+
+        if op == "REVOLVE":
+            prof = feat.profiles[0] if feat.profiles else None
+            if not prof:
+                return None
+            with b3d.BuildPart() as p:
+                plane_obj = cls._make_profile_plane(prof, mirror_y=mirror_y)
+                with b3d.BuildSketch(plane_obj):
+                    cls._create_profile_shape(prof)
+                axis_obj = getattr(b3d.Axis, feat.revolve_axis)
+                b3d.revolve(axis=axis_obj, angular_range=feat.revolve_angle_deg)
+            return cls._apply_feature_transform(p.part, feat.transform, mirror_y=mirror_y)
+
+        if op == "EXTRUDE":
+            prof = feat.profiles[0] if feat.profiles else None
+            if not prof:
+                return None
+            with b3d.BuildPart() as p:
+                plane_obj = cls._make_profile_plane(prof, mirror_y=mirror_y)
+                with b3d.BuildSketch(plane_obj):
+                    cls._create_profile_shape(prof)
+                b3d.extrude(amount=feat.extrude_depth, both=feat.extrude_both)
+            return cls._apply_feature_transform(p.part, feat.transform, mirror_y=mirror_y)
+
+        if op == "SWEEP":
+            prof = feat.profiles[0] if feat.profiles else None
+            if not prof or len(feat.path_points) < 2:
+                return None
+            pts = [
+                (pt[0], -pt[1] if mirror_y else pt[1], pt[2])
+                for pt in feat.path_points
+            ]
+            with b3d.BuildPart() as p:
+                with b3d.BuildLine() as path:
+                    b3d.Spline(pts)
+                plane_obj = cls._make_profile_plane(prof, mirror_y=mirror_y)
+                with b3d.BuildSketch(plane_obj):
+                    cls._create_profile_shape(prof)
+                b3d.sweep(path=path.line)
+            return cls._apply_feature_transform(p.part, feat.transform, mirror_y=mirror_y)
+
+        if op == "PLANE_CUT":
+            if current_part is not None:
+                with b3d.BuildPart() as p:
+                    b3d.add(current_part)
+                    with b3d.Locations((0, 0, feat.cut_offset - 50.0)):
+                        b3d.Box(300, 300, 100, mode=b3d.Mode.SUBTRACT)
+                return p.part
+            return None
+
+        return None
+
+    @classmethod
+    def build_generative_plan(cls, plan):
+        """Compiles a GenerativeCADPlan into a unified, volume-verified OpenCASCADE B-Rep solid or Compound."""
         part = None
+        compound_parts = []
+        use_compound = False
 
         for feat in plan.features:
-            op = feat.operation
+            mirror_passes = [False, True] if getattr(feat, "mirror_y", False) else [False]
+            for is_mirrored in mirror_passes:
+                feat_part = cls._build_single_feature(feat, part, mirror_y=is_mirrored)
+                if feat_part is None:
+                    continue
 
-            # 1. Specialized Organic Macro Builders
-            if op == "ORGANIC_SHAPE":
-                otype = feat.organic_type or "bird_figurine"
-                params = feat.organic_parameters
-                if otype == "rose_flower":
-                    feat_part = cls.build_rose_flower(
-                        bloom_diameter=params.get("bloom_diameter", 70.0),
-                        height_mm=params.get("height_mm", 45.0),
-                        has_base=params.get("has_base", True)
-                    )
-                elif otype == "revolved_vessel":
-                    feat_part = cls.build_revolved_vessel(
-                        height_mm=params.get("height_mm", 80.0),
-                        max_radius=params.get("max_radius", 30.0),
-                        neck_radius=params.get("neck_radius", 12.0),
-                        wall_thickness=params.get("wall_thickness", 2.4)
-                    )
-                elif otype in ["organic_dog", "standing_dog", "dog_figurine", "dog"]:
-                    feat_part = cls.build_organic_dog(
-                        height_mm=params.get("height_mm", 75.0),
-                        has_base=params.get("has_base", True)
-                    )
-                else:  # default bird figurine
-                    feat_part = cls.build_organic_bird(
-                        height_mm=params.get("height_mm", 80.0),
-                        wingspan_mm=params.get("wingspan_mm", 70.0),
-                        has_base=params.get("has_base", True)
-                    )
-
-            # 2. Continuous Multi-Section Loft
-            elif op == "LOFT":
-                with b3d.BuildPart() as p:
-                    for prof in feat.profiles:
-                        plane_obj = getattr(b3d.Plane, prof.plane).offset(prof.offset_mm)
-                        with b3d.BuildSketch(plane_obj):
-                            cls._create_profile_shape(prof)
-                    b3d.loft()
-                feat_part = p.part
-
-            # 3. Rotational Revolve
-            elif op == "REVOLVE":
-                with b3d.BuildPart() as p:
-                    prof = feat.profiles[0] if feat.profiles else None
-                    if prof:
-                        plane_obj = getattr(b3d.Plane, prof.plane).offset(prof.offset_mm)
-                        with b3d.BuildSketch(plane_obj):
-                            cls._create_profile_shape(prof)
-                        axis_obj = getattr(b3d.Axis, feat.revolve_axis)
-                        b3d.revolve(axis=axis_obj, angular_range=feat.revolve_angle_deg)
-                feat_part = p.part
-
-            # 4. Linear Extrude with arbitrary profile
-            elif op == "EXTRUDE":
-                with b3d.BuildPart() as p:
-                    prof = feat.profiles[0] if feat.profiles else None
-                    if prof:
-                        plane_obj = getattr(b3d.Plane, prof.plane).offset(prof.offset_mm)
-                        with b3d.BuildSketch(plane_obj):
-                            cls._create_profile_shape(prof)
-                        b3d.extrude(amount=feat.extrude_depth, both=feat.extrude_both)
-                feat_part = p.part
-
-            # 5. 3D Spline Sweep
-            elif op == "SWEEP":
-                with b3d.BuildPart() as p:
-                    with b3d.BuildLine() as path:
-                        b3d.Spline(feat.path_points)
-                    prof = feat.profiles[0] if feat.profiles else None
-                    if prof:
-                        plane_obj = getattr(b3d.Plane, prof.plane).offset(prof.offset_mm)
-                        with b3d.BuildSketch(plane_obj):
-                            cls._create_profile_shape(prof)
-                        b3d.sweep(path=path.line)
-                feat_part = p.part
-
-            # 6. Plane Cut (e.g. flat bottom bed adhesion cut)
-            elif op == "PLANE_CUT":
-                if part:
-                    with b3d.BuildPart() as p:
-                        b3d.add(part)
-                        with b3d.Locations((0, 0, feat.cut_offset - 50.0)):
-                            b3d.Box(300, 300, 100, mode=b3d.Mode.SUBTRACT)
-                    feat_part = p.part
-                else:
-                    feat_part = None
-
-            else:
-                feat_part = None
-
-            # Combine with base part using boolean logic
-            if feat_part:
-                if part is None or feat.boolean == "BASE":
+                if feat.operation == "PLANE_CUT":
                     part = feat_part
-                elif feat.boolean == "UNION":
-                    with b3d.BuildPart() as p:
-                        b3d.add(part)
-                        b3d.add(feat_part, mode=b3d.Mode.ADD)
-                    part = p.part
+                    compound_parts = [feat_part]
+                    use_compound = False
+                    continue
+
+                if part is None or (feat.boolean == "BASE" and not is_mirrored):
+                    part = feat_part
+                    compound_parts = [feat_part]
+                elif feat.boolean == "UNION" or (feat.boolean == "BASE" and is_mirrored):
+                    if use_compound:
+                        compound_parts.append(feat_part)
+                    else:
+                        prev_vol = getattr(part, "volume", 0.0) or 0.0
+                        add_vol = getattr(feat_part, "volume", 0.0) or 0.0
+                        try:
+                            with b3d.BuildPart() as p:
+                                b3d.add(part)
+                                b3d.add(feat_part, mode=b3d.Mode.ADD)
+                            fused = p.part
+                            new_vol = getattr(fused, "volume", 0.0) or 0.0
+                            # Guard against OpenCASCADE tangent-loft boolean collapse
+                            if new_vol >= max(prev_vol, add_vol) * 0.90:
+                                part = fused
+                                compound_parts.append(feat_part)
+                            else:
+                                use_compound = True
+                                compound_parts.append(feat_part)
+                        except Exception:
+                            use_compound = True
+                            compound_parts.append(feat_part)
                 elif feat.boolean == "DIFFERENCE":
+                    if use_compound:
+                        part = b3d.Compound(children=compound_parts)
+                        use_compound = False
                     with b3d.BuildPart() as p:
                         b3d.add(part)
                         b3d.add(feat_part, mode=b3d.Mode.SUBTRACT)
                     part = p.part
+                    compound_parts = [part]
                 elif feat.boolean == "INTERSECT":
+                    if use_compound:
+                        part = b3d.Compound(children=compound_parts)
+                        use_compound = False
                     with b3d.BuildPart() as p:
                         b3d.add(part)
                         b3d.add(feat_part, mode=b3d.Mode.INTERSECT)
                     part = p.part
+                    compound_parts = [part]
 
+        if use_compound and len(compound_parts) > 1:
+            return b3d.Compound(children=compound_parts)
         return part
 
     @staticmethod
@@ -1328,16 +1450,21 @@ class GenerativeCADBuilder:
         params = prof.parameters
         if shape == "ellipse":
             b3d.Ellipse(
-                x_radius=params.get("x_radius", 15.0),
-                y_radius=params.get("y_radius", 20.0)
+                x_radius=float(params.get("x_radius", 15.0)),
+                y_radius=float(params.get("y_radius", 20.0))
             )
         elif shape == "circle":
-            b3d.Circle(radius=params.get("radius", 10.0))
+            b3d.Circle(radius=float(params.get("radius", 10.0)))
         elif shape == "rectangle":
             b3d.Rectangle(
-                width=params.get("width", 30.0),
-                height=params.get("height", 20.0)
+                width=float(params.get("width", 30.0)),
+                height=float(params.get("height", 20.0))
             )
+        elif shape == "rounded_rect":
+            w = float(params.get("width", 30.0))
+            h = float(params.get("height", 20.0))
+            r = min(float(params.get("radius", 3.0)), min(w, h) * 0.45)
+            b3d.RectangleRounded(width=w, height=h, radius=r)
         elif shape == "polygon" and prof.points:
             b3d.Polygon(prof.points)
         elif shape == "spline" and prof.points:
