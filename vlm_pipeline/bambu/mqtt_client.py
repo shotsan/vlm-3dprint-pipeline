@@ -49,8 +49,11 @@ class BambuMQTTClient:
             }
 
         status_received = False
+        connect_rc: Optional[int] = None
 
         def on_connect(client, userdata, flags, rc):
+            nonlocal connect_rc
+            connect_rc = rc
             if rc == 0:
                 client.subscribe(self.report_topic)
                 payload = {"pushing": {"command": "pushall", "version": 1, "sequence_id": "1"}}
@@ -66,7 +69,10 @@ class BambuMQTTClient:
             except Exception:
                 pass
 
-        client = mqtt.Client(client_id=f"vlm_agent_{int(time.time())}")
+        client_kwargs: Dict[str, Any] = {"client_id": f"vlm_agent_{int(time.time())}"}
+        if hasattr(mqtt, "CallbackAPIVersion"):
+            client_kwargs["callback_api_version"] = mqtt.CallbackAPIVersion.VERSION1
+        client = mqtt.Client(**client_kwargs)
         client.username_pw_set(self.user, self.access_code)
 
         context = ssl.create_default_context()
@@ -83,18 +89,35 @@ class BambuMQTTClient:
 
             start_t = time.time()
             while time.time() - start_t < timeout_sec and not status_received:
+                if connect_rc is not None and connect_rc != 0:
+                    break
                 time.sleep(0.1)
 
             client.loop_stop()
             client.disconnect()
+
+            if connect_rc is not None and connect_rc != 0:
+                reason = "Authentication failed (check 8-digit LAN Access Code)" if connect_rc in (4, 5) else f"MQTT refused connection (rc={connect_rc})"
+                return {
+                    "online": False,
+                    "gcode_state": "AUTH_FAILED" if connect_rc in (4, 5) else "REFUSED",
+                    "error": reason
+                }
+
             if status_received and self.latest_status:
                 result = dict(self.latest_status)
                 result["online"] = True
                 return result
+            if connect_rc == 0:
+                return {
+                    "online": True,
+                    "gcode_state": "CONNECTED",
+                    "note": "Authenticated via local MQTT TLS; awaiting next telemetry push."
+                }
             return {
                 "online": False,
                 "gcode_state": "UNREACHABLE",
-                "error": "Connected or timed out without receiving telemetry (check Access Code / LAN Only mode)."
+                "error": "Timed out connecting to printer MQTT port 8883 (check IP / LAN Only mode)."
             }
         except Exception as e:
             return {"online": False, "error": str(e), "gcode_state": "OFFLINE"}
@@ -109,7 +132,10 @@ class BambuMQTTClient:
             print("[BambuMQTT] paho-mqtt not installed. Cannot send print job.")
             return False
 
-        client = mqtt.Client(client_id=f"vlm_print_{int(time.time())}")
+        client_kwargs: Dict[str, Any] = {"client_id": f"vlm_print_{int(time.time())}"}
+        if hasattr(mqtt, "CallbackAPIVersion"):
+            client_kwargs["callback_api_version"] = mqtt.CallbackAPIVersion.VERSION1
+        client = mqtt.Client(**client_kwargs)
         client.username_pw_set(self.user, self.access_code)
 
         context = ssl.create_default_context()
