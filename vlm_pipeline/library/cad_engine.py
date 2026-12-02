@@ -1393,15 +1393,28 @@ class GenerativeCADBuilder:
         return None
 
     @classmethod
-    def build_generative_plan(cls, plan):
-        """Compiles a GenerativeCADPlan into a unified, volume-verified OpenCASCADE B-Rep solid or Compound."""
+    def build_generative_plan_with_report(cls, plan):
+        """Compiles a GenerativeCADPlan and returns (part, build_report) with per-feature diagnostics."""
         part = None
         compound_parts = []
         use_compound = False
+        feature_bboxes = []  # list of (label, boolean, bbox)
+        boolean_collapse_features = []
+        severing_cuts = []
+        empty_cuts = []
+
+        def _solid_count(shape) -> int:
+            if shape is None:
+                return 0
+            try:
+                return len(shape.solids())
+            except Exception:
+                return 1
 
         for feat in plan.features:
             mirror_passes = [False, True] if getattr(feat, "mirror_y", False) else [False]
             for is_mirrored in mirror_passes:
+                label = f"{feat.feature_id}_mirror" if is_mirrored else feat.feature_id
                 feat_part = cls._build_single_feature(feat, part, mirror_y=is_mirrored)
                 if feat_part is None:
                     continue
@@ -1411,6 +1424,12 @@ class GenerativeCADBuilder:
                     compound_parts = [feat_part]
                     use_compound = False
                     continue
+
+                try:
+                    fbb = feat_part.bounding_box()
+                    feature_bboxes.append((label, feat.boolean, fbb))
+                except Exception:
+                    fbb = None
 
                 if part is None or (feat.boolean == "BASE" and not is_mirrored):
                     part = feat_part
@@ -1434,18 +1453,28 @@ class GenerativeCADBuilder:
                             else:
                                 use_compound = True
                                 compound_parts.append(feat_part)
+                                boolean_collapse_features.append(label)
                         except Exception:
                             use_compound = True
                             compound_parts.append(feat_part)
+                            boolean_collapse_features.append(label)
                 elif feat.boolean == "DIFFERENCE":
                     if use_compound:
                         part = b3d.Compound(children=compound_parts)
                         use_compound = False
+                    prev_sols = _solid_count(part)
+                    prev_vol = getattr(part, "volume", 0.0) or 0.0
                     with b3d.BuildPart() as p:
                         b3d.add(part)
                         b3d.add(feat_part, mode=b3d.Mode.SUBTRACT)
                     part = p.part
                     compound_parts = [part]
+                    new_sols = _solid_count(part)
+                    new_vol = getattr(part, "volume", 0.0) or 0.0
+                    if new_sols > prev_sols:
+                        severing_cuts.append((label, prev_sols, new_sols))
+                    if prev_vol > 0 and abs(prev_vol - new_vol) < 1e-3:
+                        empty_cuts.append(label)
                 elif feat.boolean == "INTERSECT":
                     if use_compound:
                         part = b3d.Compound(children=compound_parts)
@@ -1456,8 +1485,56 @@ class GenerativeCADBuilder:
                     part = p.part
                     compound_parts = [part]
 
-        if use_compound and len(compound_parts) > 1:
-            return b3d.Compound(children=compound_parts)
+        final_part = b3d.Compound(children=compound_parts) if (use_compound and len(compound_parts) > 1) else part
+
+        # Post-compile solid-level connectivity & attribution report
+        report = {
+            "total_solids": 0,
+            "floating_solids": [],
+            "disconnected_solids": [],
+            "boolean_collapse_features": boolean_collapse_features,
+            "severing_cuts": [f"{lbl} ({a}->{b} solids)" for lbl, a, b in severing_cuts],
+            "empty_cuts": empty_cuts,
+            "used_compound_fallback": use_compound,
+        }
+        if final_part is not None:
+            try:
+                sols = final_part.solids()
+                report["total_solids"] = len(sols)
+                if len(sols) > 1:
+                    all_bb = final_part.bounding_box()
+                    global_min_z = float(all_bb.min.Z)
+                    for idx, s in enumerate(sols):
+                        sbb = s.bounding_box()
+                        # Attribute solid to overlapping UNION/BASE features
+                        matched = []
+                        for lbl, btype, fbb in feature_bboxes:
+                            if btype not in ("BASE", "UNION"):
+                                continue
+                            if (
+                                fbb.max.X >= sbb.min.X - 0.5 and fbb.min.X <= sbb.max.X + 0.5
+                                and fbb.max.Y >= sbb.min.Y - 0.5 and fbb.min.Y <= sbb.max.Y + 0.5
+                                and fbb.max.Z >= sbb.min.Z - 0.5 and fbb.min.Z <= sbb.max.Z + 0.5
+                            ):
+                                matched.append(lbl)
+                        desc = (
+                            f"Solid #{idx} (vol={getattr(s, 'volume', 0.0):.1f} mm³, "
+                            f"X[{sbb.min.X:.1f},{sbb.max.X:.1f}] Y[{sbb.min.Y:.1f},{sbb.max.Y:.1f}] "
+                            f"Z[{sbb.min.Z:.1f},{sbb.max.Z:.1f}] mm, features={matched or ['unknown']})"
+                        )
+                        if float(sbb.min.Z) - global_min_z > 0.5:
+                            report["floating_solids"].append(desc)
+                        else:
+                            report["disconnected_solids"].append(desc)
+            except Exception:
+                pass
+
+        return final_part, report
+
+    @classmethod
+    def build_generative_plan(cls, plan):
+        """Compiles a GenerativeCADPlan into a unified, volume-verified OpenCASCADE B-Rep solid or Compound."""
+        part, _ = cls.build_generative_plan_with_report(plan)
         return part
 
     @staticmethod

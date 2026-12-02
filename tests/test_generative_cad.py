@@ -266,3 +266,84 @@ def test_revolve_uses_profile_origin():
     assert 37.5 <= bb.max.X <= 38.5
     assert -8.5 <= bb.min.Y <= -7.5
     assert 7.5 <= bb.max.Y <= 8.5
+
+
+def test_stage1_verifier_attributes_floating_feature(tmp_path):
+    """Stage 1 verifier must fail and explicitly name the floating feature_id."""
+    from vlm_pipeline.workflow.schema import GenerativeCADPlan, GenerativeFeature, SketchProfile
+    from vlm_pipeline.workflow.verifier import CADVerifier, render_stl_4view_sheet
+    from PIL import Image
+    import numpy as np
+
+    plan = GenerativeCADPlan(
+        part_name="floating_attr_test",
+        description="Base with floating mid-air cylinder",
+        features=[
+            GenerativeFeature(
+                feature_id="grounded_base",
+                operation="LOFT",
+                boolean="BASE",
+                profiles=[
+                    SketchProfile(origin=[0, 0, 0], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="circle", parameters={"radius": 18.0}),
+                    SketchProfile(origin=[0, 0, 10], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="circle", parameters={"radius": 18.0}),
+                ],
+            ),
+            GenerativeFeature(
+                feature_id="floating_ring",
+                operation="LOFT",
+                boolean="UNION",
+                profiles=[
+                    SketchProfile(origin=[0, 0, 35], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="circle", parameters={"radius": 10.0}),
+                    SketchProfile(origin=[0, 0, 45], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="circle", parameters={"radius": 10.0}),
+                ],
+            ),
+        ],
+    )
+    out = AssemblyCompiler.compile_to_cad(plan, pathlib.Path(tmp_path) / "cad")
+    s1 = CADVerifier.run_stage1(out["stl"], build_report=out.get("build_report"))
+    assert s1.passed is False
+    assert s1.audit.floating_shells == 1
+    assert any("floating_ring" in iss for iss in s1.issues)
+
+    # Render 4-view sheet and verify red highlight pixels appear for the floating shell
+    png = render_stl_4view_sheet(out["stl"], pathlib.Path(tmp_path) / "verify_4view.png")
+    assert png.exists() and png.stat().st_size > 10000
+    arr = np.array(Image.open(png).convert("RGB"))
+    red_pixels = np.sum((arr[:, :, 0] > 140) & (arr[:, :, 1] < 80) & (arr[:, :, 2] < 80))
+    assert red_pixels > 200
+
+
+def test_stage1_verifier_catches_severing_difference_cut(tmp_path):
+    """Stage 1 verifier must catch a DIFFERENCE cut that slices a solid into a detached floating top."""
+    from vlm_pipeline.workflow.schema import GenerativeCADPlan, GenerativeFeature, SketchProfile
+    from vlm_pipeline.workflow.verifier import CADVerifier
+
+    plan = GenerativeCADPlan(
+        part_name="severed_cut_test",
+        description="Column sliced in half by a horizontal DIFFERENCE cut",
+        features=[
+            GenerativeFeature(
+                feature_id="column",
+                operation="LOFT",
+                boolean="BASE",
+                profiles=[
+                    SketchProfile(origin=[0, 0, 0], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="circle", parameters={"radius": 12.0}),
+                    SketchProfile(origin=[0, 0, 40], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="circle", parameters={"radius": 12.0}),
+                ],
+            ),
+            GenerativeFeature(
+                feature_id="bad_slice",
+                operation="LOFT",
+                boolean="DIFFERENCE",
+                profiles=[
+                    SketchProfile(origin=[0, 0, 18], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="circle", parameters={"radius": 20.0}),
+                    SketchProfile(origin=[0, 0, 24], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="circle", parameters={"radius": 20.0}),
+                ],
+            ),
+        ],
+    )
+    out = AssemblyCompiler.compile_to_cad(plan, pathlib.Path(tmp_path) / "cad")
+    s1 = CADVerifier.run_stage1(out["stl"], build_report=out.get("build_report"))
+    assert s1.passed is False
+    assert s1.audit.floating_shells == 1
+    assert any("bad_slice" in iss for iss in s1.issues)

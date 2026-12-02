@@ -26,6 +26,7 @@ from vlm_pipeline.bambu.controller import BambuPrinterController
 from vlm_pipeline.bambu.discovery import BambuDiscoveryService
 from vlm_pipeline.vision.vlm_client import VLMClient
 from vlm_pipeline.vision.agy_stream import AntigravityStreamBridge
+from vlm_pipeline.workflow.verifier import CADVerifier, Stage1Result, Stage2Result, render_stl_4view_sheet
 
 
 app = FastAPI(title="Bambu VLM 3D Studio")
@@ -57,6 +58,8 @@ class SessionState:
     chat_history: List[Dict[str, Any]] = []
     telemetry: Dict[str, Any] = {}
     print_settings: PrintSettings = PrintSettings()
+    pending_candidate: Optional[Dict[str, Any]] = None
+    verify_preview_path: Optional[Path] = None
 
 state = SessionState()
 
@@ -144,6 +147,7 @@ if cad_dir.exists():
         }
 vlm_client = VLMClient()
 agy_bridge = AntigravityStreamBridge(state_file=SESSION_DIR / "agy_conversation_id.txt")
+cad_verifier = CADVerifier()
 slicer = HeadlessSlicer()
 bambu = BambuPrinterController(cloud_session_file=SESSION_DIR / "bambu_cloud_session.json")
 if bambu.cloud.is_authenticated:
@@ -221,6 +225,7 @@ async def update_settings(req: SettingsUpdate):
 async def reset_session():
     """Resets session state and Antigravity conversation memory for a brand new design."""
     agy_bridge.reset()
+    cad_verifier.cancel()
     state.assembly_plan = None
     state.image_path = None
     state.chat_history = []
@@ -228,6 +233,8 @@ async def reset_session():
     state.step_path = None
     state.sliced_3mf_path = None
     state.telemetry = {}
+    state.pending_candidate = None
+    state.verify_preview_path = None
     if ACTIVE_PLAN_FILE.exists():
         try:
             ACTIVE_PLAN_FILE.unlink()
@@ -587,69 +594,166 @@ def _extract_cad_block(full_text: str) -> tuple[str, Optional[Dict[str, Any]], O
     return full_text.strip(), None, None
 
 
-def _apply_plan_dict_and_compile(plan_dict: Dict[str, Any]) -> Dict[str, Any]:
-    """Validates a full plan or surface_modifier patch, compiles to STL/STEP, and audits mesh."""
+MAX_VERIFY_RETRIES = 2
+
+
+def _build_candidate_plan_from_dict(plan_dict: Dict[str, Any]) -> Any:
+    """Validates a full plan or surface_modifier patch into a new plan object without mutating active state."""
     from vlm_pipeline.workflow.schema import GenerativeCADPlan, SurfaceModifier
 
     if "features" in plan_dict:
-        state.assembly_plan = GenerativeCADPlan(**plan_dict)
-    elif "components" in plan_dict:
-        state.assembly_plan = AssemblyPlan(**plan_dict)
-    elif "surface_modifier" in plan_dict:
+        return GenerativeCADPlan(**plan_dict)
+    if "components" in plan_dict:
+        return AssemblyPlan(**plan_dict)
+    if "surface_modifier" in plan_dict:
         if state.assembly_plan is None:
             raise ValueError("Cannot apply surface_modifier: no base 3D model is loaded yet.")
+        # Clone active plan cleanly so staged verification never mutates live state on failure
+        cloned = state.assembly_plan.model_copy(deep=True)
         sm_raw = plan_dict["surface_modifier"]
-        state.assembly_plan.surface_modifier = SurfaceModifier(**sm_raw) if isinstance(sm_raw, dict) else None
-    else:
-        raise ValueError("CAD JSON must contain 'features', 'components', or 'surface_modifier'.")
+        cloned.surface_modifier = SurfaceModifier(**sm_raw) if isinstance(sm_raw, dict) else None
+        return cloned
+    raise ValueError("CAD JSON must contain 'features', 'components', or 'surface_modifier'.")
 
-    _save_active_plan()
-    cad_outputs = AssemblyCompiler.compile_to_cad(state.assembly_plan, SESSION_DIR / "cad")
-    state.stl_path = cad_outputs["stl"]
-    state.step_path = cad_outputs["step"]
-    state.sliced_3mf_path = None  # Geometry changed -> invalidate previous slice
 
-    audit = FallbackMeshEngine.audit_stl(state.stl_path)
-    state.telemetry = {
-        "part_name": getattr(state.assembly_plan, "part_name", "model"),
-        "is_watertight": audit.is_watertight,
-        "non_manifold_edges": audit.non_manifold_edges,
-        "connected_shells": audit.connected_shells,
-        "floating_shells": audit.floating_shells,
-        "floating_shell_bounds": audit.floating_shell_bounds,
-        "audit_notes": audit.audit_notes,
-        "overhang_faces": audit.overhang_faces_exceeding_threshold,
+def _build_telemetry_dict(plan: Any, stl_path: Path, step_path: Optional[Path], stage1: Stage1Result) -> Dict[str, Any]:
+    audit = stage1.audit
+    return {
+        "part_name": getattr(plan, "part_name", "model"),
+        "is_watertight": audit.is_watertight if audit else False,
+        "non_manifold_edges": audit.non_manifold_edges if audit else 0,
+        "connected_shells": audit.connected_shells if audit else 0,
+        "floating_shells": audit.floating_shells if audit else 0,
+        "floating_shell_bounds": audit.floating_shell_bounds if audit else [],
+        "audit_notes": audit.audit_notes if audit else [],
+        "overhang_faces": audit.overhang_faces_exceeding_threshold if audit else 0,
         "is_sliced": False,
         "slicer_status": "Not Sliced",
         "slicer_available": slicer.is_available(),
         "estimated_time_minutes": 0.0,
         "filament_used_grams": 0.0,
         "surface_pattern": (
-            state.assembly_plan.surface_modifier.pattern
-            if getattr(state.assembly_plan, "surface_modifier", None)
+            plan.surface_modifier.pattern
+            if getattr(plan, "surface_modifier", None)
             else "none"
         ),
-        "step_size_bytes": state.step_path.stat().st_size if (state.step_path and state.step_path.exists()) else 0,
-        "stl_size_bytes": state.stl_path.stat().st_size if (state.stl_path and state.stl_path.exists()) else 0,
+        "step_size_bytes": step_path.stat().st_size if (step_path and step_path.exists()) else 0,
+        "stl_size_bytes": stl_path.stat().st_size if (stl_path and stl_path.exists()) else 0,
     }
+
+
+def _compile_candidate_to_staging(
+    plan_dict: Dict[str, Any],
+    raw_json: Optional[str],
+    attempt_idx: int,
+) -> Dict[str, Any]:
+    """Compiles a candidate CAD plan into an isolated staging directory, runs Stage 1 audit, and renders 4-view PNG."""
+    candidate_plan = _build_candidate_plan_from_dict(plan_dict)
+    verify_dir = SESSION_DIR / "verify"
+    staging_dir = verify_dir / f"attempt_{attempt_idx}"
+    if staging_dir.exists():
+        shutil.rmtree(staging_dir, ignore_errors=True)
+    staging_dir.mkdir(parents=True, exist_ok=True)
+
+    cad_outputs = AssemblyCompiler.compile_to_cad(candidate_plan, staging_dir / "cad")
+    stl_path = cad_outputs["stl"]
+    step_path = cad_outputs.get("step")
+    build_report = cad_outputs.get("build_report") or {}
+
+    stage1 = CADVerifier.run_stage1(stl_path, build_report=build_report)
+    preview_png = staging_dir / "verify_4view.png"
+    render_stl_4view_sheet(
+        stl_path,
+        preview_png,
+        title=f"Verification Sheet (Attempt {attempt_idx}) — {getattr(candidate_plan, 'part_name', 'model')}",
+    )
+
+    latest_preview = verify_dir / "latest_4view.png"
+    shutil.copy2(preview_png, latest_preview)
+    state.verify_preview_path = latest_preview
+
+    telemetry = _build_telemetry_dict(candidate_plan, stl_path, step_path, stage1)
+    return {
+        "plan": candidate_plan,
+        "stl_path": stl_path,
+        "step_path": step_path,
+        "preview_png": preview_png,
+        "stage1": stage1,
+        "telemetry": telemetry,
+        "raw_json": raw_json,
+    }
+
+
+def _promote_staged_candidate(candidate: Dict[str, Any]) -> Dict[str, Any]:
+    """Publishes a verified (or user-approved) staged candidate into the live viewport session."""
+    cad_dir = SESSION_DIR / "cad"
+    cad_dir.mkdir(parents=True, exist_ok=True)
+
+    src_stl: Path = candidate["stl_path"]
+    dst_stl = cad_dir / src_stl.name
+    shutil.copy2(src_stl, dst_stl)
+
+    dst_step: Optional[Path] = None
+    src_step: Optional[Path] = candidate.get("step_path")
+    if src_step and src_step.exists():
+        dst_step = cad_dir / src_step.name
+        shutil.copy2(src_step, dst_step)
+
+    state.assembly_plan = candidate["plan"]
+    state.stl_path = dst_stl
+    state.step_path = dst_step
+    state.sliced_3mf_path = None  # Geometry changed -> invalidate previous slice
+    state.telemetry = candidate["telemetry"]
+    state.pending_candidate = None
+    _save_active_plan()
     return state.telemetry
+
+
+@app.get("/api/verify-preview.png")
+async def get_verify_preview():
+    """Serves the latest 4-view shaded verification PNG sheet."""
+    if not state.verify_preview_path or not state.verify_preview_path.exists():
+        raise HTTPException(status_code=404, detail="No verification preview image available yet.")
+    return FileResponse(
+        state.verify_preview_path,
+        media_type="image/png",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.post("/api/verify/force-apply")
+async def force_apply_pending_candidate():
+    """Explicit user override to promote a candidate that did not pass all verification retries."""
+    if not state.pending_candidate:
+        raise HTTPException(status_code=400, detail="No pending unverified candidate model available.")
+    telemetry = _promote_staged_candidate(state.pending_candidate)
+    return {
+        "status": "success",
+        "telemetry": telemetry,
+        "stl_url": "/api/model.stl",
+        "has_sliced_3mf": False,
+        "has_step": bool(state.step_path and state.step_path.exists()),
+    }
 
 
 @app.post("/api/chat/cancel")
 async def cancel_active_chat():
-    """Immediately cancels any running Antigravity turn."""
-    was_running = agy_bridge.cancel()
+    """Immediately cancels any running Antigravity generator or Stage 2 verifier process."""
+    gen_cancelled = agy_bridge.cancel()
+    ver_cancelled = cad_verifier.cancel()
+    was_running = bool(gen_cancelled or ver_cancelled)
     return {"status": "cancelled" if was_running else "idle", "cancelled": was_running}
 
 
 @app.post("/api/chat/stream")
 def chat_stream(req: ChatRequest):
-    """Real-time SSE streaming conversational chat with persistent Antigravity memory and live CAD compilation."""
+    """Real-time SSE streaming chat with mandatory Stage 1 + Stage 2 verification and auto-repair before rendering."""
     user_msg = req.message.strip()
     if not user_msg and not state.image_path:
         raise HTTPException(status_code=400, detail="Please provide a message or upload an image.")
 
     state.chat_history.append({"role": "user", "content": user_msg})
+    cad_verifier.reset_cancel()
 
     def sse(event_obj: Dict[str, Any]) -> str:
         return f"data: {json.dumps(event_obj)}\n\n"
@@ -679,7 +783,7 @@ def chat_stream(req: ChatRequest):
         prompt = _build_interactive_agy_prompt(user_msg, req.mode, is_first_turn=is_first_turn)
 
         full_response = ""
-        duration_sec = 0.0
+        total_duration_sec = 0.0
 
         for ev in agy_bridge.stream_turn(prompt=prompt, model=vlm_client.model):
             etype = ev.get("type")
@@ -693,57 +797,225 @@ def chat_stream(req: ChatRequest):
                 return
             elif etype == "result":
                 full_response = ev.get("response", "")
-                duration_sec = float(ev.get("duration_seconds", 0.0) or 0.0)
+                total_duration_sec += float(ev.get("duration_seconds", 0.0) or 0.0)
 
         prose, cad_dict, raw_json = _extract_cad_block(full_response)
         updated_cad = False
+        verified_ok: Optional[bool] = None
 
         if cad_dict is not None:
-            yield sse({"type": "status", "message": "Compiling 3D CAD geometry..."})
-            try:
-                telemetry = _apply_plan_dict_and_compile(cad_dict)
-                updated_cad = True
+            max_attempts = MAX_VERIFY_RETRIES + 1
+            last_candidate: Optional[Dict[str, Any]] = None
+            last_issues: List[str] = []
+            last_fix_instructions = ""
+
+            for attempt in range(max_attempts):
+                if cad_verifier.is_cancelled():
+                    yield sse({"type": "cancelled", "message": "Verification cancelled by user."})
+                    return
+
+                attempt_num = attempt + 1
                 yield sse({
-                    "type": "cad_updated",
-                    "telemetry": telemetry,
-                    "stl_url": "/api/model.stl",
-                    "has_sliced_3mf": False,
-                    "has_step": bool(state.step_path and state.step_path.exists()),
-                    "cad_json": raw_json,
-                })
-                if telemetry.get("floating_shells", 0) > 0:
-                    bounds_str = "; ".join(telemetry.get("floating_shell_bounds") or [])
-                    yield sse({
-                        "type": "compile_warning",
-                        "message": (
-                            f"Detected {telemetry['floating_shells']} floating/suspended disconnected shell(s) "
-                            f"above Z=0: {bounds_str}"
-                        ),
-                    })
-                elif not telemetry.get("is_watertight", True):
-                    yield sse({
-                        "type": "compile_warning",
-                        "message": f"Mesh is non-manifold ({telemetry.get('non_manifold_edges', '?')} boundary/non-manifold edges).",
-                    })
-            except Exception as compile_err:
-                import traceback
-                traceback.print_exc()
-                yield sse({
-                    "type": "compile_error",
-                    "message": f"CAD compilation failed: {compile_err}",
-                    "cad_json": raw_json,
+                    "type": "status",
+                    "message": f"Compiling candidate CAD (Attempt {attempt_num}/{max_attempts})...",
                 })
 
+                # Stage 1: Staged compile + deterministic topology/connectivity audit + 4-view render
+                try:
+                    candidate = _compile_candidate_to_staging(cad_dict, raw_json, attempt_idx=attempt_num)
+                except Exception as compile_err:
+                    import traceback
+                    traceback.print_exc()
+                    err_msg = f"CAD compilation failed: {compile_err}"
+                    last_issues = [err_msg]
+                    last_fix_instructions = "Fix the JSON schema or OpenCASCADE geometry error so the plan compiles cleanly."
+                    if attempt < MAX_VERIFY_RETRIES:
+                        yield sse({
+                            "type": "verification_result",
+                            "passed": False,
+                            "retrying": True,
+                            "attempt": attempt_num,
+                            "max_attempts": max_attempts,
+                            "issues": last_issues,
+                            "preview_url": None,
+                        })
+                        yield sse({
+                            "type": "status",
+                            "message": f"Compile error — auto-fixing (Retry {attempt_num}/{MAX_VERIFY_RETRIES})...",
+                        })
+                        repair_prompt = CADVerifier.build_repair_prompt(
+                            user_msg,
+                            attempt_num,
+                            MAX_VERIFY_RETRIES,
+                            Stage1Result(passed=False, issues=[err_msg]),
+                            Stage2Result(passed=False, issues=[], fix_instructions=last_fix_instructions),
+                        )
+                        repair_response = ""
+                        for rev in agy_bridge.stream_turn(prompt=repair_prompt, model=vlm_client.model):
+                            retype = rev.get("type")
+                            if retype == "status":
+                                yield sse({"type": "status", "message": f"Auto-repair ({attempt_num}/{MAX_VERIFY_RETRIES}): {rev.get('message', '')}"})
+                            elif retype == "cancelled":
+                                yield sse(rev)
+                                return
+                            elif retype == "error":
+                                yield sse(rev)
+                                return
+                            elif retype == "result":
+                                repair_response = rev.get("response", "")
+                                total_duration_sec += float(rev.get("duration_seconds", 0.0) or 0.0)
+                        rep_prose, rep_dict, rep_raw = _extract_cad_block(repair_response)
+                        if rep_dict is None:
+                            yield sse({"type": "compile_error", "message": err_msg, "cad_json": raw_json})
+                            break
+                        if rep_prose:
+                            prose = rep_prose
+                        cad_dict, raw_json = rep_dict, rep_raw
+                        continue
+                    else:
+                        yield sse({"type": "compile_error", "message": err_msg, "cad_json": raw_json})
+                        break
+
+                last_candidate = candidate
+                stage1: Stage1Result = candidate["stage1"]
+
+                if cad_verifier.is_cancelled():
+                    yield sse({"type": "cancelled", "message": "Verification cancelled by user."})
+                    return
+
+                # Stage 2: Independent 4-view solid-shaded visual verification
+                yield sse({
+                    "type": "status",
+                    "message": f"Stage 2: Visual 4-view verification (Attempt {attempt_num}/{max_attempts})...",
+                })
+                stage2 = cad_verifier.run_stage2_visual(
+                    user_request=user_msg,
+                    preview_png=candidate["preview_png"],
+                    stage1=stage1,
+                    vlm_client=vlm_client,
+                    reference_image_path=state.image_path,
+                )
+                total_duration_sec += float(stage2.duration_seconds or 0.0)
+
+                if stage2.cancelled or cad_verifier.is_cancelled():
+                    yield sse({"type": "cancelled", "message": "Verification cancelled by user."})
+                    return
+
+                passed_all = stage1.passed and stage2.passed
+                all_issues = list(stage1.issues) + (list(stage2.issues) if not stage2.passed else [])
+                last_issues = all_issues
+                last_fix_instructions = stage2.fix_instructions
+
+                if passed_all:
+                    telemetry = _promote_staged_candidate(candidate)
+                    updated_cad = True
+                    verified_ok = True
+                    yield sse({
+                        "type": "verification_result",
+                        "passed": True,
+                        "retrying": False,
+                        "attempt": attempt_num,
+                        "max_attempts": max_attempts,
+                        "issues": [],
+                        "warnings": stage1.warnings,
+                        "stage2_skipped": stage2.skipped,
+                        "stage2_duration": stage2.duration_seconds,
+                        "preview_url": "/api/verify-preview.png",
+                    })
+                    yield sse({
+                        "type": "cad_updated",
+                        "telemetry": telemetry,
+                        "stl_url": "/api/model.stl",
+                        "has_sliced_3mf": False,
+                        "has_step": bool(state.step_path and state.step_path.exists()),
+                        "cad_json": raw_json,
+                    })
+                    break
+
+                # Verification failed on this attempt
+                state.pending_candidate = candidate
+                if attempt < MAX_VERIFY_RETRIES:
+                    yield sse({
+                        "type": "verification_result",
+                        "passed": False,
+                        "retrying": True,
+                        "attempt": attempt_num,
+                        "max_attempts": max_attempts,
+                        "issues": all_issues,
+                        "fix_instructions": stage2.fix_instructions,
+                        "preview_url": "/api/verify-preview.png",
+                    })
+                    yield sse({
+                        "type": "status",
+                        "message": f"Verifier caught {len(all_issues)} issue(s) — auto-fixing (Retry {attempt_num}/{MAX_VERIFY_RETRIES})...",
+                    })
+                    repair_prompt = CADVerifier.build_repair_prompt(
+                        user_msg,
+                        attempt_num,
+                        MAX_VERIFY_RETRIES,
+                        stage1,
+                        stage2,
+                    )
+                    repair_response = ""
+                    for rev in agy_bridge.stream_turn(prompt=repair_prompt, model=vlm_client.model):
+                        retype = rev.get("type")
+                        if retype == "status":
+                            yield sse({"type": "status", "message": f"Auto-repair ({attempt_num}/{MAX_VERIFY_RETRIES}): {rev.get('message', '')}"})
+                        elif retype == "cancelled":
+                            yield sse(rev)
+                            return
+                        elif retype == "error":
+                            yield sse(rev)
+                            return
+                        elif retype == "result":
+                            repair_response = rev.get("response", "")
+                            total_duration_sec += float(rev.get("duration_seconds", 0.0) or 0.0)
+
+                    rep_prose, rep_dict, rep_raw = _extract_cad_block(repair_response)
+                    if rep_dict is None:
+                        verified_ok = False
+                        yield sse({
+                            "type": "verification_failed",
+                            "attempts": attempt_num,
+                            "issues": all_issues + ["Auto-repair response did not contain a valid cad-json block."],
+                            "fix_instructions": last_fix_instructions,
+                            "preview_url": "/api/verify-preview.png",
+                            "cad_json": raw_json,
+                            "can_force_apply": last_candidate is not None,
+                        })
+                        break
+                    if rep_prose:
+                        prose = rep_prose
+                    cad_dict, raw_json = rep_dict, rep_raw
+                else:
+                    verified_ok = False
+                    yield sse({
+                        "type": "verification_failed",
+                        "attempts": attempt_num,
+                        "issues": all_issues,
+                        "fix_instructions": last_fix_instructions,
+                        "preview_url": "/api/verify-preview.png",
+                        "cad_json": raw_json,
+                        "can_force_apply": last_candidate is not None,
+                    })
+
         final_reply = prose if prose else (
-            f"Compiled **{state.telemetry.get('part_name', 'model')}**." if updated_cad else full_response.strip()
+            f"Compiled & verified **{state.telemetry.get('part_name', 'model')}**."
+            if updated_cad
+            else (
+                "Candidate CAD did not pass verification after auto-repair retries. Review the verification sheet below."
+                if verified_ok is False
+                else full_response.strip()
+            )
         )
         state.chat_history.append({"role": "assistant", "content": final_reply})
         yield sse({
             "type": "done",
             "reply": final_reply,
             "conversation_id": agy_bridge.conversation_id,
-            "duration_seconds": round(duration_sec, 1),
+            "duration_seconds": round(total_duration_sec, 1),
             "updated_cad": updated_cad,
+            "verified": verified_ok,
             "cad_json": raw_json,
         })
 

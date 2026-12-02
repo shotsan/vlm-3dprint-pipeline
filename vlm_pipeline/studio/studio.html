@@ -814,6 +814,40 @@
             border: 1px solid rgba(239, 68, 68, 0.3);
             color: #fca5a5;
         }
+        .verify-card {
+            margin-top: 8px;
+            padding: 9px 11px;
+            border-radius: 8px;
+            font-size: 12px;
+            border: 1px solid var(--border-subtle);
+            background: rgba(15, 23, 42, 0.55);
+        }
+        .verify-card.pass {
+            border-color: rgba(74, 222, 128, 0.35);
+            background: rgba(34, 197, 94, 0.08);
+            color: #bbf7d0;
+        }
+        .verify-card.retry {
+            border-color: rgba(245, 158, 11, 0.35);
+            background: rgba(245, 158, 11, 0.08);
+            color: #fde68a;
+        }
+        .verify-card.fail {
+            border-color: rgba(239, 68, 68, 0.4);
+            background: rgba(239, 68, 68, 0.1);
+            color: #fecaca;
+        }
+        .verify-card ul {
+            margin: 6px 0 6px 16px;
+            padding: 0;
+        }
+        .verify-preview-img {
+            width: 100%;
+            margin-top: 8px;
+            border-radius: 6px;
+            border: 1px solid var(--border-subtle);
+            display: block;
+        }
         .bubble-prose {
             word-wrap: break-word;
             overflow-wrap: anywhere;
@@ -2458,6 +2492,40 @@
             return html;
         }
 
+        async function forceApplyPendingCandidate(btnEl) {
+            if (btnEl) {
+                btnEl.disabled = true;
+                btnEl.innerText = "Loading...";
+            }
+            try {
+                const res = await fetch("/api/verify/force-apply", { method: "POST" });
+                const data = await res.json();
+                if (!res.ok) {
+                    alert(data.detail || "No pending candidate model to load.");
+                    if (btnEl) {
+                        btnEl.disabled = false;
+                        btnEl.innerText = "Load Into Viewport Anyway";
+                    }
+                    return;
+                }
+                applyTelemetryToHUD(
+                    data.telemetry,
+                    data.telemetry ? data.telemetry.slicer_available : slicerAvailable,
+                    data.has_sliced_3mf
+                );
+                loadSTL(data.stl_url || '/api/model.stl');
+                if (btnEl) {
+                    btnEl.innerText = "Loaded Into Viewport";
+                }
+            } catch (e) {
+                alert("Failed to load candidate: " + e.message);
+                if (btnEl) {
+                    btnEl.disabled = false;
+                    btnEl.innerText = "Load Into Viewport Anyway";
+                }
+            }
+        }
+
         function attachCadJsonDetails(containerEl, cadJsonStr) {
             if (!cadJsonStr) return;
             let formatted = cadJsonStr;
@@ -2601,6 +2669,40 @@
                             rawStreamText += ev.text || "";
                             ui.bodyEl.innerHTML = renderStreamingText(rawStreamText);
                             scrollChatIfNearBottom();
+                        } else if (ev.type === "verification_result") {
+                            const card = document.createElement("div");
+                            if (ev.passed) {
+                                card.className = "verify-card pass";
+                                const attLabel = ev.attempt > 1
+                                    ? `Passed Stage 1 + Stage 2 after ${ev.attempt} attempts`
+                                    : "Passed Stage 1 (Topology) + Stage 2 (4-View Visual)";
+                                const previewHtml = ev.preview_url
+                                    ? `<details class="cad-details" style="margin-top:6px;"><summary>View 4-View Verification Sheet</summary><img class="verify-preview-img" src="${ev.preview_url}?t=${Date.now()}" alt="4-View CAD Verification Sheet"></details>`
+                                    : "";
+                                card.innerHTML = `<strong>✓ Verified:</strong> ${escapeHtml(attLabel)}${previewHtml}`;
+                            } else {
+                                card.className = "verify-card retry";
+                                const issList = (ev.issues || []).map(i => `<li>${escapeHtml(i)}</li>`).join("");
+                                card.innerHTML = `<strong>↻ Attempt ${ev.attempt}/${ev.max_attempts} rejected by Verifier — auto-fixing:</strong><ul>${issList}</ul>`;
+                            }
+                            ui.footerEl.appendChild(card);
+                            scrollChatIfNearBottom();
+                        } else if (ev.type === "verification_failed") {
+                            latestCadJson = ev.cad_json || latestCadJson;
+                            const card = document.createElement("div");
+                            card.className = "verify-card fail";
+                            const issList = (ev.issues || []).map(i => `<li>${escapeHtml(i)}</li>`).join("");
+                            const previewHtml = ev.preview_url
+                                ? `<img class="verify-preview-img" src="${ev.preview_url}?t=${Date.now()}" alt="Rejected 4-View Verification Sheet">`
+                                : "";
+                            const forceBtnHtml = ev.can_force_apply
+                                ? `<div style="margin-top:8px;"><button class="btn-action-ghost" onclick="forceApplyPendingCandidate(this)">Load Into Viewport Anyway</button></div>`
+                                : "";
+                            card.innerHTML =
+                                `<strong>✕ Verification failed after ${ev.attempts} attempts (not rendered to viewport):</strong>` +
+                                `<ul>${issList}</ul>${previewHtml}${forceBtnHtml}`;
+                            ui.footerEl.appendChild(card);
+                            scrollChatIfNearBottom();
                         } else if (ev.type === "cad_updated") {
                             didUpdateCad = true;
                             latestCadJson = ev.cad_json || latestCadJson;
@@ -2645,11 +2747,15 @@
                             const finalText = ev.reply !== undefined ? ev.reply : rawStreamText;
                             ui.bodyEl.innerHTML = renderMarkdown(finalText);
                             ui.dotEl.style.display = "none";
-                            ui.statusEl.classList.add("done");
                             const dur = ev.duration_seconds ? `${ev.duration_seconds}s` : "";
-                            if (ev.updated_cad || didUpdateCad) {
-                                ui.statusTextEl.innerText = dur ? `3D model updated • ${dur}` : "3D model updated";
+                            if (ev.verified === false) {
+                                ui.statusEl.classList.add("error");
+                                ui.statusTextEl.innerText = dur ? `Verification failed • ${dur}` : "Verification failed";
+                            } else if (ev.updated_cad || didUpdateCad) {
+                                ui.statusEl.classList.add("done");
+                                ui.statusTextEl.innerText = dur ? `Verified & rendered • ${dur}` : "Verified & rendered";
                             } else {
+                                ui.statusEl.classList.add("done");
                                 ui.statusTextEl.innerText = dur ? `Replied • ${dur}` : "Replied";
                             }
                             const jsonToShow = ev.cad_json || latestCadJson;
