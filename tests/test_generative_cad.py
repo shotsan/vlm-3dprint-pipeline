@@ -138,3 +138,131 @@ def test_compiler_with_generative_plan(tmp_path):
 def test_antigravity_default_provider():
     """Verify that Antigravity is configured as the default VLM provider."""
     assert config.vlm_provider == "antigravity"
+
+
+def test_audit_detects_floating_suspended_shell(tmp_path):
+    """Real NumPy/SciPy STL auditor must flag mid-air disconnected shells and pass single watertight solids."""
+    from vlm_pipeline.engine.fallback_mesh_engine import FallbackMeshEngine
+    from vlm_pipeline.workflow.schema import GenerativeCADPlan, GenerativeFeature, SketchProfile
+
+    # 1. Clean single solid resting on Z=0
+    clean_plan = GenerativeCADPlan(
+        part_name="clean_column",
+        description="Single connected cylinder",
+        features=[
+            GenerativeFeature(
+                feature_id="base",
+                operation="LOFT",
+                boolean="BASE",
+                profiles=[
+                    SketchProfile(origin=[0, 0, 0], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="circle", parameters={"radius": 15.0}),
+                    SketchProfile(origin=[0, 0, 20], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="circle", parameters={"radius": 15.0}),
+                ],
+            )
+        ],
+    )
+    clean_out = AssemblyCompiler.compile_to_cad(clean_plan, pathlib.Path(tmp_path) / "clean")
+    clean_audit = FallbackMeshEngine.audit_stl(clean_out["stl"])
+    assert clean_audit.is_watertight is True
+    assert clean_audit.connected_shells == 1
+    assert clean_audit.floating_shells == 0
+    assert clean_audit.passes_audit is True
+
+    # 2. Disconnected floating solid suspended at Z=[35, 50]
+    floating_plan = GenerativeCADPlan(
+        part_name="floating_test",
+        description="Base plus detached mid-air piece",
+        features=[
+            GenerativeFeature(
+                feature_id="base",
+                operation="LOFT",
+                boolean="BASE",
+                profiles=[
+                    SketchProfile(origin=[0, 0, 0], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="circle", parameters={"radius": 15.0}),
+                    SketchProfile(origin=[0, 0, 10], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="circle", parameters={"radius": 15.0}),
+                ],
+            ),
+            GenerativeFeature(
+                feature_id="spurious_floating_cap",
+                operation="LOFT",
+                boolean="UNION",
+                profiles=[
+                    SketchProfile(origin=[0, 0, 35], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="circle", parameters={"radius": 8.0}),
+                    SketchProfile(origin=[0, 0, 50], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="circle", parameters={"radius": 8.0}),
+                ],
+            ),
+        ],
+    )
+    fl_out = AssemblyCompiler.compile_to_cad(floating_plan, pathlib.Path(tmp_path) / "floating")
+    fl_audit = FallbackMeshEngine.audit_stl(fl_out["stl"])
+    assert fl_audit.connected_shells == 2
+    assert fl_audit.floating_shells == 1
+    assert fl_audit.passes_audit is False
+    assert len(fl_audit.floating_shell_bounds) == 1
+
+
+def test_plane_cut_honors_cut_plane():
+    """PLANE_CUT must cut along the requested cut_plane (YZ cuts X < cut_offset) instead of always cutting Z."""
+    from vlm_pipeline.workflow.schema import GenerativeCADPlan, GenerativeFeature, SketchProfile
+
+    plan = GenerativeCADPlan(
+        part_name="yz_cut_test",
+        description="Box cut along YZ plane at X=0",
+        features=[
+            GenerativeFeature(
+                feature_id="block",
+                operation="EXTRUDE",
+                boolean="BASE",
+                extrude_depth=20.0,
+                profiles=[
+                    SketchProfile(origin=[0, 0, 0], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="rectangle", parameters={"width": 40.0, "height": 20.0}),
+                ],
+            ),
+            GenerativeFeature(
+                feature_id="half_cut",
+                operation="PLANE_CUT",
+                cut_plane="YZ",
+                cut_offset=0.0,
+            ),
+        ],
+    )
+    part = GenerativeCADBuilder.build_generative_plan(plan)
+    bb = part.bounding_box()
+    assert bb.min.X >= -0.1
+    assert bb.max.X <= 20.1
+    assert bb.min.Z >= -0.1
+    assert bb.max.Z >= 19.9
+
+
+def test_revolve_uses_profile_origin():
+    """Off-center REVOLVE must revolve around its profile origin, not global (0, 0, 0)."""
+    from vlm_pipeline.workflow.schema import GenerativeCADPlan, GenerativeFeature, SketchProfile
+
+    plan = GenerativeCADPlan(
+        part_name="offcenter_revolve_test",
+        description="Revolved cylinder centered at X=30",
+        features=[
+            GenerativeFeature(
+                feature_id="knob",
+                operation="REVOLVE",
+                boolean="BASE",
+                revolve_axis="Z",
+                revolve_angle_deg=360.0,
+                profiles=[
+                    SketchProfile(
+                        origin=[30.0, 0.0, 0.0],
+                        normal=[0.0, -1.0, 0.0],
+                        x_dir=[1.0, 0.0, 0.0],
+                        shape="polygon",
+                        points=[(0.0, 0.0), (8.0, 0.0), (8.0, 15.0), (0.0, 15.0)],
+                    )
+                ],
+            )
+        ],
+    )
+    part = GenerativeCADBuilder.build_generative_plan(plan)
+    bb = part.bounding_box()
+    assert 21.5 <= bb.min.X <= 22.5
+    assert 37.5 <= bb.max.X <= 38.5
+    assert -8.5 <= bb.min.Y <= -7.5
+    assert 7.5 <= bb.max.Y <= 8.5

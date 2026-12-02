@@ -1328,12 +1328,20 @@ class GenerativeCADBuilder:
             prof = feat.profiles[0] if feat.profiles else None
             if not prof:
                 return None
+            axis_dir_map = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Z": (0.0, 0.0, 1.0)}
+            axis_dir = axis_dir_map.get(feat.revolve_axis, (0.0, 0.0, 1.0))
+            if getattr(prof, "origin", None) is not None and len(prof.origin) == 3:
+                ox, oy, oz = float(prof.origin[0]), float(prof.origin[1]), float(prof.origin[2])
+                if mirror_y:
+                    oy = -oy
+                axis_obj = b3d.Axis((ox, oy, oz), axis_dir)
+            else:
+                axis_obj = getattr(b3d.Axis, feat.revolve_axis)
             with b3d.BuildPart() as p:
                 plane_obj = cls._make_profile_plane(prof, mirror_y=mirror_y)
                 with b3d.BuildSketch(plane_obj):
                     cls._create_profile_shape(prof)
-                axis_obj = getattr(b3d.Axis, feat.revolve_axis)
-                b3d.revolve(axis=axis_obj, angular_range=feat.revolve_angle_deg)
+                b3d.revolve(axis=axis_obj, revolution_arc=feat.revolve_angle_deg)
             return cls._apply_feature_transform(p.part, feat.transform, mirror_y=mirror_y)
 
         if op == "EXTRUDE":
@@ -1366,10 +1374,19 @@ class GenerativeCADBuilder:
 
         if op == "PLANE_CUT":
             if current_part is not None:
+                cut_plane = getattr(feat, "cut_plane", "XY") or "XY"
+                cut_off = float(getattr(feat, "cut_offset", 0.0))
                 with b3d.BuildPart() as p:
                     b3d.add(current_part)
-                    with b3d.Locations((0, 0, feat.cut_offset - 50.0)):
-                        b3d.Box(300, 300, 100, mode=b3d.Mode.SUBTRACT)
+                    if cut_plane == "XZ":
+                        with b3d.Locations((0, cut_off - 150.0, 0)):
+                            b3d.Box(400, 300, 400, mode=b3d.Mode.SUBTRACT)
+                    elif cut_plane == "YZ":
+                        with b3d.Locations((cut_off - 150.0, 0, 0)):
+                            b3d.Box(300, 400, 400, mode=b3d.Mode.SUBTRACT)
+                    else:
+                        with b3d.Locations((0, 0, cut_off - 150.0)):
+                            b3d.Box(400, 400, 300, mode=b3d.Mode.SUBTRACT)
                 return p.part
             return None
 

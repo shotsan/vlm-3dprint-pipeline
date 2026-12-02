@@ -47,6 +47,9 @@ class PrintabilityAuditResult(BaseModel):
     min_wall_threshold_mm: float = 1.2
     volume_cm3: float = 0.0
     surface_area_cm2: float = 0.0
+    connected_shells: int = 1
+    floating_shells: int = 0
+    floating_shell_bounds: List[str] = Field(default_factory=list)
     passes_audit: bool = False
     audit_notes: List[str] = Field(default_factory=list)
 

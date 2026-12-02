@@ -1651,9 +1651,16 @@
             }
 
             if (telemetry && typeof telemetry.is_watertight === "boolean") {
-                if (telemetry.is_watertight) {
-                    hudManifold.innerText = `Watertight (${telemetry.non_manifold_edges || 0} errors)`;
-                    hudManifold.style.color = "#4ade80";
+                const floating = Number(telemetry.floating_shells || 0);
+                if (floating > 0) {
+                    hudManifold.innerText = `Floating Parts (${floating} suspended)`;
+                    hudManifold.style.color = "#f59e0b";
+                } else if (telemetry.is_watertight) {
+                    const shells = Number(telemetry.connected_shells || 1);
+                    hudManifold.innerText = shells > 1
+                        ? `Watertight (${shells} separate bodies)`
+                        : `Watertight (0 errors)`;
+                    hudManifold.style.color = shells > 1 ? "#38bdf8" : "#4ade80";
                 } else {
                     hudManifold.innerText = `Non-Manifold (${telemetry.non_manifold_edges ?? '?'} edges)`;
                     hudManifold.style.color = "#ef4444";
@@ -2603,6 +2610,15 @@
                                 ev.has_sliced_3mf
                             );
                             loadSTL(ev.stl_url || '/api/model.stl');
+                        } else if (ev.type === "compile_warning") {
+                            const alertDiv = document.createElement("div");
+                            alertDiv.className = "stream-alert";
+                            alertDiv.style.background = "rgba(245, 158, 11, 0.12)";
+                            alertDiv.style.borderColor = "rgba(245, 158, 11, 0.35)";
+                            alertDiv.style.color = "#fcd34d";
+                            alertDiv.innerText = `⚠️ ${ev.message}`;
+                            ui.footerEl.appendChild(alertDiv);
+                            scrollChatIfNearBottom();
                         } else if (ev.type === "compile_error") {
                             latestCadJson = ev.cad_json || latestCadJson;
                             const alertDiv = document.createElement("div");

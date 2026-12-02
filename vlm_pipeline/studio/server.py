@@ -108,9 +108,17 @@ if cad_dir.exists():
             audit = FallbackMeshEngine.audit_stl(latest_stl)
             is_watertight = audit.is_watertight
             non_manifold_edges = audit.non_manifold_edges
+            connected_shells = audit.connected_shells
+            floating_shells = audit.floating_shells
+            floating_shell_bounds = audit.floating_shell_bounds
+            audit_notes = audit.audit_notes
         except Exception:
             is_watertight = None
             non_manifold_edges = None
+            connected_shells = None
+            floating_shells = 0
+            floating_shell_bounds = []
+            audit_notes = []
         sliced_cand = SESSION_DIR / "sliced" / f"{latest_stl.stem}.gcode.3mf"
         sliced_meta = {}
         if sliced_cand.exists() and sliced_cand.stat().st_mtime >= latest_stl.stat().st_mtime:
@@ -121,6 +129,10 @@ if cad_dir.exists():
             "part_name": latest_stl.stem,
             "is_watertight": is_watertight,
             "non_manifold_edges": non_manifold_edges,
+            "connected_shells": connected_shells,
+            "floating_shells": floating_shells,
+            "floating_shell_bounds": floating_shell_bounds,
+            "audit_notes": audit_notes,
             "is_sliced": state.sliced_3mf_path is not None,
             "slicer_status": "Sliced (3MF Ready)" if state.sliced_3mf_path else "Not Sliced",
             "estimated_time_minutes": sliced_meta.get("time_min", 0.0),
@@ -480,6 +492,24 @@ def _build_interactive_agy_prompt(user_msg: str, mode: str, is_first_turn: bool)
         else None
     )
 
+    audit_summary = None
+    if state.telemetry:
+        fl = int(state.telemetry.get("floating_shells") or 0)
+        nm = int(state.telemetry.get("non_manifold_edges") or 0)
+        if fl > 0 or nm > 0:
+            notes = "; ".join(state.telemetry.get("audit_notes") or [])
+            audit_summary = (
+                f"[Active Mesh Audit WARNING]: watertight={state.telemetry.get('is_watertight')}, "
+                f"non_manifold_edges={nm}, connected_shells={state.telemetry.get('connected_shells')}, "
+                f"floating_shells={fl}. {notes}"
+            )
+
+    img_note = (
+        f"[Attached Reference Image]: {state.image_path.name} (path: {state.image_path.resolve()})"
+        if (state.image_path and state.image_path.exists())
+        else None
+    )
+
     if is_first_turn:
         preamble = (
             "IMPORTANT: DO NOT USE ANY TOOLS, BASH COMMANDS, OR FILE OPERATIONS. REPLY DIRECTLY IN CHAT.\n\n"
@@ -492,18 +522,40 @@ def _build_interactive_agy_prompt(user_msg: str, mode: str, is_first_turn: bool)
             "   - NEVER use hardcoded `ORGANIC_SHAPE` shortcuts.\n"
             "   - Procedural surface/lattice skins (`voronoi`, `gyroid`, `schwarz_p`, `diamond`, or `none`): use `surface_modifier` (`pattern`, `cell_size_mm`, `strut_thickness_mm` >= 1.2, `shell_thickness_mm`, `solid_core`, `preserve_base_mm`, `preserve_thin_mm`).\n"
             "   - FAST PATCH: If ONLY changing/adding/removing `surface_modifier` on the existing model, emit ONLY `{\"surface_modifier\": {...}}` inside ```cad-json without re-emitting unchanged features.\n"
-            "   - Build volume: 256x256x256 mm, resting on Z=0, minimum wall/strut >= 1.2 mm, seamless junctions with attached sub-features seated inside their parent volume.\n"
+            "STRICT PHYSICAL & GEOMETRIC INVARIANTS (CRITICAL — VIOLATIONS CAUSE BROKEN PRINTS):\n"
+            "4. SINGLE CONNECTED SOLID & ZERO FLOATING OBJECTS: Every design MUST compile to ONE physically connected solid resting on Z=0 (no floating, suspended, or mid-air disconnected parts). Every `UNION` feature MUST physically overlap its parent solid by >= 1.5 mm (or rest directly on Z=0 and merge into the main body).\n"
+            "5. SAFE `DIFFERENCE` CUTS: Never place a `DIFFERENCE` cut that slices completely through a solid and detaches a floating piece, or accidentally punches into an adjacent feature.\n"
+            "6. STRICT FAITHFULNESS: Build ONLY what the user requested. Never invent spurious/unrequested props, decorative cutouts, floating rings/arches, or leave stale disconnected features behind when editing.\n"
+            "7. EXACT 3D PROFILE FRAME MATH: Always specify explicit `[origin, normal, x_dir]` (with `x_dir` orthogonal to `normal`) on tilted or non-horizontal profiles. In every profile plane: `x_radius` (or `width`) lies along `x_dir`, and `y_radius` (or `height`) lies along `y_dir = normal x x_dir`. Keep `x_dir` sign-consistent across all stations of a `LOFT` to prevent twisting or ballooning.\n"
+            "8. OPERATION SEMANTICS: `mirror_y: true` mirrors across Y=0 (`y -> -y`) — ONLY enable it for symmetric left/right pairs, NEVER for single-sided or asymmetric features. `REVOLVE` revolves around `revolve_axis` passing through `prof.origin`. `PLANE_CUT` subtracts the half-space below `cut_offset` along `cut_plane` (`XY`: Z < cut_offset, `XZ`: Y < cut_offset, `YZ`: X < cut_offset).\n"
+            "9. Build volume: 256x256x256 mm, resting flat on Z=0, minimum wall/strut >= 1.2 mm.\n"
         )
-        ctx = f"\n[Current Active CAD AST (compact)]:\n{compact_ast}\n" if compact_ast else "\n[Current Active CAD AST]: None (empty viewport)\n"
-        return f"{preamble}{ctx}\n[Active Modeling Mode]: {mode_desc}\n[User Message]: {user_msg}"
+        sections = [preamble]
+        sections.append(
+            f"[Current Active CAD AST (compact)]:\n{compact_ast}"
+            if compact_ast
+            else "[Current Active CAD AST]: None (empty viewport)"
+        )
+        if audit_summary:
+            sections.append(audit_summary)
+        if img_note:
+            sections.append(img_note)
+        sections.append(f"[Active Modeling Mode]: {mode_desc}")
+        sections.append(f"[User Message]: {user_msg}")
+        return "\n\n".join(sections)
 
     # Resumed turn: keep prompt lean so Antigravity uses native conversation memory + prompt caching
     parts = [f"[Active Modeling Mode]: {mode_desc}"]
     if compact_ast:
         parts.append(f"[Current Active CAD AST (compact)]: {compact_ast}")
+    if audit_summary:
+        parts.append(audit_summary)
+    if img_note:
+        parts.append(img_note)
     parts.append(f"[User Message]: {user_msg}")
     parts.append(
-        "(Remember: reply naturally without using tools. Include a ```cad-json block ONLY if creating or modifying the 3D model, or {\"surface_modifier\": {...}} for surface skin edits.)"
+        "(Remember: reply naturally without using tools. Include a ```cad-json block ONLY if creating or modifying the 3D model. "
+        "Keep every feature physically connected with >=1.5mm overlap, zero floating/suspended parts, zero unrequested objects, explicit normal/x_dir frames, and safe DIFFERENCE cuts.)"
     )
     return "\n\n".join(parts)
 
@@ -562,6 +614,10 @@ def _apply_plan_dict_and_compile(plan_dict: Dict[str, Any]) -> Dict[str, Any]:
         "part_name": getattr(state.assembly_plan, "part_name", "model"),
         "is_watertight": audit.is_watertight,
         "non_manifold_edges": audit.non_manifold_edges,
+        "connected_shells": audit.connected_shells,
+        "floating_shells": audit.floating_shells,
+        "floating_shell_bounds": audit.floating_shell_bounds,
+        "audit_notes": audit.audit_notes,
         "overhang_faces": audit.overhang_faces_exceeding_threshold,
         "is_sliced": False,
         "slicer_status": "Not Sliced",
@@ -655,6 +711,20 @@ def chat_stream(req: ChatRequest):
                     "has_step": bool(state.step_path and state.step_path.exists()),
                     "cad_json": raw_json,
                 })
+                if telemetry.get("floating_shells", 0) > 0:
+                    bounds_str = "; ".join(telemetry.get("floating_shell_bounds") or [])
+                    yield sse({
+                        "type": "compile_warning",
+                        "message": (
+                            f"Detected {telemetry['floating_shells']} floating/suspended disconnected shell(s) "
+                            f"above Z=0: {bounds_str}"
+                        ),
+                    })
+                elif not telemetry.get("is_watertight", True):
+                    yield sse({
+                        "type": "compile_warning",
+                        "message": f"Mesh is non-manifold ({telemetry.get('non_manifold_edges', '?')} boundary/non-manifold edges).",
+                    })
             except Exception as compile_err:
                 import traceback
                 traceback.print_exc()

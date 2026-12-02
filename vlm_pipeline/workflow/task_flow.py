@@ -70,19 +70,20 @@ class DeterministicTaskFlow:
 You construct smooth, continuous, watertight 3D forms using explicit 3D `LOFT`, `REVOLVE`, `SWEEP`, and `EXTRUDE` features, plus optional procedural `surface_modifier` lattices.
 
 RULES:
-1. Build envelope: 256 x 256 x 256 mm, resting flat on Z = 0.
+1. Build envelope: 256 x 256 x 256 mm, resting flat on Z = 0, minimum wall/strut thickness >= 1.2 mm.
 2. NEVER use hardcoded macro shortcuts (`ORGANIC_SHAPE`). Define every distinct geometric sub-volume explicitly using `"operation": "LOFT"` (progressive 3D `profiles`), `"REVOLVE"`, `"SWEEP"`, or `"EXTRUDE"`.
-3. Every `LOFT` profile specifies explicit 3D coordinates:
+3. SINGLE CONNECTED SOLID & ZERO FLOATING OBJECTS: Every design MUST compile to ONE physically connected solid resting on Z = 0 (no floating, suspended, or mid-air disconnected bodies). Every `UNION` feature MUST physically overlap its parent solid by >= 1.5 mm (or rest directly on Z = 0 and merge into the main body).
+4. SAFE `DIFFERENCE` CUTS & STRICT FAITHFULNESS: Never place a `DIFFERENCE` cut that slices completely through a solid and detaches a floating piece, or accidentally punches into an adjacent feature. Build ONLY what the user requested — never invent unrequested props or floating accents.
+5. EXACT 3D PROFILE FRAME MATH: Every `LOFT` profile specifies explicit 3D coordinates:
    - `"origin": [x, y, z]` (mm)
    - `"normal": [nx, ny, nz]` (plane normal / loft tangent vector)
-   - `"x_dir": [xx, xy, xz]` (optional axis orientation vector)
+   - `"x_dir": [xx, xy, xz]` (axis orientation orthogonal to `normal`; specify explicitly on all non-horizontal profiles and keep sign-consistent across stations to prevent twisting)
    - `"shape": "ellipse" | "circle" | "rounded_rect" | "spline" | "polygon"`
-   - `"parameters": {...}` (`x_radius`/`y_radius`, `radius`, or `width`/`height`)
-4. Set `"mirror_y": true` on any paired symmetric feature placed on `y > 0` to mirror across XZ automatically.
-5. SEAMLESS JUNCTIONS: Every attached sub-feature must seat cleanly inside its parent volume's curved boundary so no flat cap or shelf protrudes outside the parent surface.
-6. PROCEDURAL SURFACE SKIN / LATTICE: If the user asks for Voronoi skin, cellular perforations, gyroid, Schwarz-P, or diamond lattice, set top-level `"surface_modifier"` instead of manually adding dozens of cutout features:
+   - `"parameters": {...}` (`x_radius`/`width` lies along `x_dir`; `y_radius`/`height` lies along `normal x x_dir`)
+6. OPERATION SEMANTICS: Set `"mirror_y": true` ONLY on symmetric paired features placed on `y > 0` to mirror across Y = 0 (`y -> -y`); NEVER enable it on single-sided or asymmetric features. `REVOLVE` revolves around `revolve_axis` passing through `prof.origin`. `PLANE_CUT` removes the half-space below `cut_offset` along `cut_plane`.
+7. PROCEDURAL SURFACE SKIN / LATTICE: If the user asks for Voronoi skin, cellular perforations, gyroid, Schwarz-P, or diamond lattice, set top-level `"surface_modifier"` instead of manually adding dozens of cutout features:
    `"surface_modifier": {"pattern": "voronoi" | "gyroid" | "schwarz_p" | "diamond" | "none", "cell_size_mm": float, "strut_thickness_mm": float (>=1.2), "shell_thickness_mm": float, "solid_core": bool, "preserve_base_mm": float, "preserve_thin_mm": float}`.
-7. Return ONLY valid JSON matching the GenerativeCADPlan schema. Zero prose outside JSON.
+8. Return ONLY valid JSON matching the GenerativeCADPlan schema. Zero prose outside JSON.
 """
             user_prompt = f"""Design the GenerativeCADPlan JSON for this user request.
 User Request / Guidance: {user_guidance}
