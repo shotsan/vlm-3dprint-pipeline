@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import threading
 from pathlib import Path
-from typing import Any, Dict, Generator, Optional
+from typing import Any, Dict, Generator, List, Optional
 
 
 class AntigravityStreamBridge:
@@ -79,6 +79,7 @@ class AntigravityStreamBridge:
         prompt: str,
         model: Optional[str] = None,
         effort: Optional[str] = None,
+        add_dirs: Optional[List[Path]] = None,
     ) -> Generator[Dict[str, Any], None, None]:
         """Runs one interactive turn on `agy`, yielding real-time streaming events."""
         agy_bin = shutil.which("agy") or "/home/santosh/.local/bin/agy"
@@ -93,6 +94,9 @@ class AntigravityStreamBridge:
             cmd.extend(["--model", model])
         if effort and effort in ("low", "medium", "high", "xhigh", "max"):
             cmd.extend(["--effort", effort])
+        for d in (add_dirs or []):
+            if d and Path(d).exists():
+                cmd.extend(["--add-dir", str(Path(d).resolve())])
         cmd.extend(["-p", prompt])
 
         with self._lock:
@@ -155,6 +159,8 @@ class AntigravityStreamBridge:
                     if step_type in ("thinking", "planner_thinking") and not saw_thinking:
                         saw_thinking = True
                         yield {"type": "status", "message": "Antigravity is reasoning..."}
+                    elif step_type in ("tool_call", "view_file", "read_file") and state == "ACTIVE":
+                        yield {"type": "status", "message": "Antigravity is inspecting attached image..."}
 
                     if delta:
                         full_text_chunks.append(delta)

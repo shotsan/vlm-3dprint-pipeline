@@ -60,6 +60,8 @@ class SessionState:
     print_settings: PrintSettings = PrintSettings()
     pending_candidate: Optional[Dict[str, Any]] = None
     verify_preview_path: Optional[Path] = None
+    imported_preview_path: Optional[Path] = None
+    imported_model_info: Optional[Dict[str, Any]] = None
 
 state = SessionState()
 
@@ -235,6 +237,8 @@ async def reset_session():
     state.telemetry = {}
     state.pending_candidate = None
     state.verify_preview_path = None
+    state.imported_preview_path = None
+    state.imported_model_info = None
     if ACTIVE_PLAN_FILE.exists():
         try:
             ACTIVE_PLAN_FILE.unlink()
@@ -292,6 +296,248 @@ async def upload_image(file: UploadFile = File(...)):
         "filename": file.filename,
         "path": str(target)
     }
+
+
+@app.post("/api/clear-attachment")
+async def clear_attachment():
+    """Clears the currently attached reference image from the session."""
+    state.image_path = None
+    return {"status": "success"}
+
+
+def _sanitize_cad_stem(filename: str) -> str:
+    stem = Path(filename).stem
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("._-")
+    return safe or "imported_model"
+
+
+def _ingest_cad_file(src_path: Path, original_name: str, source_url: Optional[str] = None) -> Dict[str, Any]:
+    """Loads an imported .STL or .STEP file into the viewport, audits it, and renders a 4-view PNG for VLM chat."""
+    ext = src_path.suffix.lower()
+    if ext not in (".stl", ".step", ".stp"):
+        raise ValueError(f"Unsupported CAD format '{ext}'. Supported formats: .STL, .STEP, .STP")
+
+    safe_stem = _sanitize_cad_stem(original_name)
+    cad_dir = SESSION_DIR / "cad"
+    cad_dir.mkdir(parents=True, exist_ok=True)
+    dst_stl = cad_dir / f"{safe_stem}.stl"
+    dst_step: Optional[Path] = None
+
+    if ext == ".stl":
+        shutil.copy2(src_path, dst_stl)
+    else:
+        import build123d as b3d
+        dst_step = cad_dir / f"{safe_stem}.step"
+        shutil.copy2(src_path, dst_step)
+        shape = b3d.import_step(str(dst_step))
+        b3d.export_stl(shape, str(dst_stl))
+
+    stage1 = CADVerifier.run_stage1(dst_stl)
+    audit = stage1.audit
+    preview_png = SESSION_DIR / "imported_4view.png"
+    render_stl_4view_sheet(
+        dst_stl,
+        preview_png,
+        title=f"Imported 3D Model — {original_name}",
+    )
+
+    # Clear stale generated AST so Antigravity inspects the newly imported model cleanly
+    state.assembly_plan = None
+    if ACTIVE_PLAN_FILE.exists():
+        try:
+            ACTIVE_PLAN_FILE.unlink()
+        except OSError:
+            pass
+    state.pending_candidate = None
+    state.sliced_3mf_path = None
+    state.stl_path = dst_stl
+    state.step_path = dst_step
+    state.imported_preview_path = preview_png
+    state.image_path = preview_png  # Auto-attach 4-view shaded render to VLM chat
+
+    imported_info = {
+        "filename": original_name,
+        "part_name": safe_stem,
+        "format": ext.lstrip(".").upper(),
+        "source_url": source_url,
+        "bbox_mm": stage1.bbox_mm,
+        "volume_cm3": audit.volume_cm3 if audit else 0.0,
+        "surface_area_cm2": audit.surface_area_cm2 if audit else 0.0,
+        "is_watertight": audit.is_watertight if audit else False,
+        "non_manifold_edges": audit.non_manifold_edges if audit else 0,
+        "connected_shells": audit.connected_shells if audit else 0,
+        "floating_shells": audit.floating_shells if audit else 0,
+        "overhang_faces": audit.overhang_faces_exceeding_threshold if audit else 0,
+        "preview_path": str(preview_png.resolve()),
+    }
+    state.imported_model_info = imported_info
+
+    state.telemetry = {
+        "part_name": safe_stem,
+        "is_watertight": imported_info["is_watertight"],
+        "non_manifold_edges": imported_info["non_manifold_edges"],
+        "connected_shells": imported_info["connected_shells"],
+        "floating_shells": imported_info["floating_shells"],
+        "floating_shell_bounds": audit.floating_shell_bounds if audit else [],
+        "audit_notes": audit.audit_notes if audit else [],
+        "overhang_faces": imported_info["overhang_faces"],
+        "is_sliced": False,
+        "slicer_status": "Not Sliced",
+        "slicer_available": slicer.is_available(),
+        "estimated_time_minutes": 0.0,
+        "filament_used_grams": 0.0,
+        "surface_pattern": "none",
+        "step_size_bytes": dst_step.stat().st_size if (dst_step and dst_step.exists()) else 0,
+        "stl_size_bytes": dst_stl.stat().st_size if dst_stl.exists() else 0,
+        "imported": True,
+    }
+
+    return {
+        "status": "success",
+        "type": "model",
+        "imported": imported_info,
+        "telemetry": state.telemetry,
+        "stl_url": "/api/model.stl",
+        "preview_url": "/api/imported-preview.png",
+        "has_step": dst_step is not None,
+        "has_sliced_3mf": False,
+    }
+
+
+@app.post("/api/upload-cad")
+def upload_cad_file(file: UploadFile = File(...)):
+    """Uploads an .STL or .STEP file, renders it in the 3D viewport, and auto-attaches a 4-view PNG to chat."""
+    orig_name = Path(file.filename or "model.stl").name
+    ext = Path(orig_name).suffix.lower()
+    if ext not in (".stl", ".step", ".stp"):
+        raise HTTPException(status_code=400, detail=f"Unsupported file type '{ext}'. Upload .STL, .STEP, or .STP.")
+
+    imports_dir = SESSION_DIR / "imports"
+    imports_dir.mkdir(parents=True, exist_ok=True)
+    tmp_target = imports_dir / f"{_sanitize_cad_stem(orig_name)}{ext}"
+    with open(tmp_target, "wb") as buf:
+        shutil.copyfileobj(file.file, buf)
+
+    try:
+        return _ingest_cad_file(tmp_target, original_name=orig_name)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to import CAD file: {e}")
+
+
+class ImportUrlRequest(BaseModel):
+    url: str
+
+
+@app.post("/api/import-url")
+def import_cad_from_url(req: ImportUrlRequest):
+    """Imports a direct .STL/.STEP URL or lists all .STL/.STEP files inside a GitHub folder URL."""
+    import requests
+    from urllib.parse import urlparse, unquote
+
+    raw_url = (req.url or "").strip()
+    parsed = urlparse(raw_url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise HTTPException(status_code=400, detail="Please enter a valid http:// or https:// URL.")
+
+    headers = {"User-Agent": "Bambu-VLM-Studio/1.0"}
+
+    # 1. GitHub folder URL: https://github.com/<owner>/<repo>/tree/<branch>/<subpath>
+    gh_tree = re.match(
+        r"^https?://github\.com/([^/]+)/([^/]+)/tree/([^/]+)(?:/(.*))?$",
+        raw_url.rstrip("/"),
+    )
+    if gh_tree:
+        owner, repo, branch, subpath = gh_tree.group(1), gh_tree.group(2), gh_tree.group(3), (gh_tree.group(4) or "")
+        api_url = f"https://api.github.com/repos/{owner}/{repo}/contents/{subpath}"
+        try:
+            r = requests.get(api_url, params={"ref": branch}, headers=headers, timeout=20)
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"Failed to query GitHub API: {e}")
+        if r.status_code != 200:
+            raise HTTPException(status_code=400, detail=f"GitHub API returned HTTP {r.status_code}: {r.text[:200]}")
+        items = r.json()
+        if not isinstance(items, list):
+            raise HTTPException(status_code=400, detail="URL does not point to a GitHub folder.")
+
+        cad_files = []
+        for it in items:
+            if it.get("type") != "file":
+                continue
+            name = str(it.get("name") or "")
+            ext = Path(name).suffix.lower()
+            if ext in (".stl", ".step", ".stp") and it.get("download_url"):
+                cad_files.append({
+                    "name": name,
+                    "size": int(it.get("size") or 0),
+                    "ext": ext.lstrip(".").upper(),
+                    "download_url": it["download_url"],
+                })
+        return {
+            "status": "success",
+            "type": "directory",
+            "repo": f"{owner}/{repo}",
+            "branch": branch,
+            "path": subpath or "/",
+            "files": cad_files,
+        }
+
+    # 2. GitHub blob URL -> raw.githubusercontent.com
+    download_url = raw_url
+    gh_blob = re.match(
+        r"^https?://github\.com/([^/]+)/([^/]+)/blob/([^/]+)/(.+)$",
+        raw_url,
+    )
+    if gh_blob:
+        owner, repo, branch, filepath = gh_blob.groups()
+        download_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{filepath}"
+
+    filename = unquote(Path(urlparse(download_url).path).name) or "imported_model.stl"
+    ext = Path(filename).suffix.lower()
+    if ext not in (".stl", ".step", ".stp"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"URL must point to a .STL/.STEP file or a GitHub /tree/ folder (got '{filename}').",
+        )
+
+    imports_dir = SESSION_DIR / "imports"
+    imports_dir.mkdir(parents=True, exist_ok=True)
+    tmp_target = imports_dir / f"{_sanitize_cad_stem(filename)}{ext}"
+
+    max_bytes = 100 * 1024 * 1024  # 100 MB safety cap
+    total = 0
+    try:
+        with requests.get(download_url, headers=headers, stream=True, timeout=30) as resp:
+            if resp.status_code != 200:
+                raise HTTPException(status_code=400, detail=f"Download failed with HTTP {resp.status_code}.")
+            with open(tmp_target, "wb") as out_f:
+                for chunk in resp.iter_content(chunk_size=65536):
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise HTTPException(status_code=400, detail="File exceeds 100 MB import limit.")
+                    out_f.write(chunk)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to download CAD file: {e}")
+
+    try:
+        return _ingest_cad_file(tmp_target, original_name=filename, source_url=raw_url)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to parse/render imported CAD file: {e}")
+
+
+@app.get("/api/imported-preview.png")
+async def get_imported_preview():
+    """Serves the auto-rendered 4-view shaded PNG snapshot of the imported STL/STEP model."""
+    if not state.imported_preview_path or not state.imported_preview_path.exists():
+        raise HTTPException(status_code=404, detail="No imported CAD preview available.")
+    return FileResponse(
+        state.imported_preview_path,
+        media_type="image/png",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 class ChatRequest(BaseModel):
@@ -511,15 +757,37 @@ def _build_interactive_agy_prompt(user_msg: str, mode: str, is_first_turn: bool)
                 f"floating_shells={fl}. {notes}"
             )
 
+    has_attached_img = bool(state.image_path and state.image_path.exists())
     img_note = (
-        f"[Attached Reference Image]: {state.image_path.name} (path: {state.image_path.resolve()})"
-        if (state.image_path and state.image_path.exists())
+        f"[Attached Reference Image]: {state.image_path.name} (path: {state.image_path.resolve()})\n"
+        f"You MAY use your read_file tool ONLY to visually inspect this image path before answering. "
+        f"Do NOT run shell commands, edit files, or browse any other files."
+        if has_attached_img
         else None
+    )
+
+    imported_note = None
+    if state.imported_model_info:
+        im = state.imported_model_info
+        bb = im.get("bbox_mm") or {}
+        imported_note = (
+            f"[Imported 3D Model Loaded in Viewport]: {im.get('filename')} ({im.get('format')})\n"
+            f"- Envelope: {bb.get('size_x', 0):.1f} x {bb.get('size_y', 0):.1f} x {bb.get('size_z', 0):.1f} mm "
+            f"(X=[{bb.get('min_x', 0):.1f},{bb.get('max_x', 0):.1f}], Y=[{bb.get('min_y', 0):.1f},{bb.get('max_y', 0):.1f}], Z=[{bb.get('min_z', 0):.1f},{bb.get('max_z', 0):.1f}])\n"
+            f"- Volume: {im.get('volume_cm3', 0):.2f} cm³, Watertight: {im.get('is_watertight')} "
+            f"(non_manifold_edges={im.get('non_manifold_edges')}, shells={im.get('connected_shells')}, floating={im.get('floating_shells')}, overhangs>45°={im.get('overhang_faces')})"
+        )
+
+    tool_rule = (
+        f"IMPORTANT: You may use read_file ONLY to view the attached image at {state.image_path.resolve()}. "
+        f"DO NOT run bash commands, edit files, or explore the workspace. REPLY DIRECTLY IN CHAT.\n\n"
+        if has_attached_img
+        else "IMPORTANT: DO NOT USE ANY TOOLS, BASH COMMANDS, OR FILE OPERATIONS. REPLY DIRECTLY IN CHAT.\n\n"
     )
 
     if is_first_turn:
         preamble = (
-            "IMPORTANT: DO NOT USE ANY TOOLS, BASH COMMANDS, OR FILE OPERATIONS. REPLY DIRECTLY IN CHAT.\n\n"
+            tool_rule +
             "You are an interactive Computational CAD Assistant collaborating directly with the user inside Bambu VLM Studio.\n"
             "COMMUNICATION RULES:\n"
             "1. Talk naturally, concisely, and interactively: answer questions, discuss printability/design choices, explain your changes, or ask clarifying questions when the request is ambiguous.\n"
@@ -541,8 +809,10 @@ def _build_interactive_agy_prompt(user_msg: str, mode: str, is_first_turn: bool)
         sections.append(
             f"[Current Active CAD AST (compact)]:\n{compact_ast}"
             if compact_ast
-            else "[Current Active CAD AST]: None (empty viewport)"
+            else "[Current Active CAD AST]: None"
         )
+        if imported_note:
+            sections.append(imported_note)
         if audit_summary:
             sections.append(audit_summary)
         if img_note:
@@ -555,13 +825,21 @@ def _build_interactive_agy_prompt(user_msg: str, mode: str, is_first_turn: bool)
     parts = [f"[Active Modeling Mode]: {mode_desc}"]
     if compact_ast:
         parts.append(f"[Current Active CAD AST (compact)]: {compact_ast}")
+    if imported_note:
+        parts.append(imported_note)
     if audit_summary:
         parts.append(audit_summary)
     if img_note:
         parts.append(img_note)
     parts.append(f"[User Message]: {user_msg}")
+    resumed_reminder = (
+        "(Remember: you may call read_file ONLY on the attached image path above if needed; do not run shell commands or edit files. "
+        if has_attached_img
+        else "(Remember: reply naturally without using tools. "
+    )
     parts.append(
-        "(Remember: reply naturally without using tools. Include a ```cad-json block ONLY if creating or modifying the 3D model. "
+        resumed_reminder +
+        "Include a ```cad-json block ONLY if creating or modifying the 3D model. "
         "Keep every feature physically connected with >=1.5mm overlap, zero floating/suspended parts, zero unrequested objects, explicit normal/x_dir frames, and safe DIFFERENCE cuts.)"
     )
     return "\n\n".join(parts)
@@ -705,6 +983,7 @@ def _promote_staged_candidate(candidate: Dict[str, Any]) -> Dict[str, Any]:
     state.sliced_3mf_path = None  # Geometry changed -> invalidate previous slice
     state.telemetry = candidate["telemetry"]
     state.pending_candidate = None
+    state.imported_model_info = None
     _save_active_plan()
     return state.telemetry
 
@@ -784,8 +1063,9 @@ def chat_stream(req: ChatRequest):
 
         full_response = ""
         total_duration_sec = 0.0
+        extra_dirs = [state.image_path.parent] if (state.image_path and state.image_path.exists()) else None
 
-        for ev in agy_bridge.stream_turn(prompt=prompt, model=vlm_client.model):
+        for ev in agy_bridge.stream_turn(prompt=prompt, model=vlm_client.model, add_dirs=extra_dirs):
             etype = ev.get("type")
             if etype in ("init", "status", "delta"):
                 yield sse(ev)

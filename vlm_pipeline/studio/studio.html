@@ -905,6 +905,10 @@
                 <div class="status-dot" id="printerDot" style="background: #64748b; box-shadow: none;"></div>
                 <span id="printerState">Printer: Scanning LAN...</span>
             </div>
+            <button class="btn-action-ghost" onclick="openImportCadModal()" title="Import .STL / .STEP file or GitHub repository URL">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                Import 3D
+            </button>
             <button class="btn-action-ghost" onclick="resetDesign()" title="Start New Design / Clear Session">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M3 21v-5h5"/></svg>
                 New Design
@@ -1031,8 +1035,8 @@
                     <textarea id="chatInput" class="chat-textarea" placeholder="Chat with Antigravity — ask a question or describe a CAD edit... (Enter to send)" rows="1" onkeydown="handleKey(event)"></textarea>
 
                     <div class="input-controls">
-                        <input type="file" id="fileAttach" accept="image/*" style="display: none;" onchange="handleFile(event)">
-                        <button class="btn-attach" title="Attach technical sketch or photo" onclick="document.getElementById('fileAttach').click()">
+                        <input type="file" id="fileAttach" accept="image/*,.stl,.STL,.step,.STEP,.stp,.STP" style="display: none;" onchange="handleFile(event)">
+                        <button class="btn-attach" title="Attach reference image or import .STL / .STEP model" onclick="document.getElementById('fileAttach').click()">
                             <svg viewBox="0 0 24 24"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
                         </button>
                         <button class="btn-submit" id="btnSubmit" onclick="onSubmitButtonClick()" title="Send message">
@@ -1040,6 +1044,42 @@
                         </button>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Import 3D CAD (.STL / .STEP / GitHub URL) Modal -->
+    <div class="modal-overlay" id="importCadModal" onclick="if(event.target===this)closeImportCadModal()">
+        <div class="modal-card" style="width: 580px; max-height: 86vh; overflow-y: auto;">
+            <div class="modal-header">
+                <div class="modal-title">Import 3D Model (.STL / .STEP) &amp; Render 4-View Snapshot</div>
+                <button class="modal-close" onclick="closeImportCadModal()">✕</button>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">1. Upload Local .STL or .STEP File</label>
+                <input type="file" id="cadFileInput" class="form-input" accept=".stl,.STL,.step,.STEP,.stp,.STP" onchange="handleCadModalFileUpload(event)">
+                <span style="font-size: 11px; color: var(--text-muted);">
+                    Renders directly in the 3D viewport, audits watertightness &amp; overhangs, and auto-attaches a 4-view shaded PNG + exact millimeter dimensions for Antigravity chat.
+                </span>
+            </div>
+
+            <div style="border-top: 1px solid var(--border-subtle); padding-top: 14px;" class="form-group">
+                <label class="form-label">2. Import from GitHub Folder or Direct .STL / .STEP URL</label>
+                <div style="display: flex; gap: 8px;">
+                    <input type="text" id="cadUrlInput" class="form-input" style="flex: 1;" placeholder="https://github.com/owner/repo/tree/main/models/parts or raw .STL/.STEP URL" onkeydown="if(event.key==='Enter'){event.preventDefault();fetchCadUrl();}">
+                    <button class="btn-print" id="btnFetchCadUrl" onclick="fetchCadUrl()">Fetch / Import</button>
+                </div>
+                <div id="importCadStatus" style="font-size: 12px; color: var(--text-secondary); min-height: 18px;"></div>
+            </div>
+
+            <div id="githubFilesContainer" style="display: none; flex-direction: column; gap: 8px;">
+                <div id="githubFilesHeader" style="font-size: 12px; font-weight: 600; color: #38bdf8;"></div>
+                <div id="githubFilesList" style="display: flex; flex-direction: column; gap: 6px; max-height: 290px; overflow-y: auto;"></div>
+            </div>
+
+            <div class="modal-footer">
+                <button class="btn-action-ghost" onclick="closeImportCadModal()">Close</button>
             </div>
         </div>
     </div>
@@ -2394,23 +2434,160 @@
             }
         }
 
+        function openImportCadModal() {
+            document.getElementById("importCadStatus").innerText = "";
+            document.getElementById("importCadModal").style.display = "flex";
+        }
+
+        function closeImportCadModal() {
+            document.getElementById("importCadModal").style.display = "none";
+        }
+
+        function handleImportedCadResult(data) {
+            const im = data.imported || {};
+            const bb = im.bbox_mm || {};
+            applyTelemetryToHUD(
+                data.telemetry,
+                data.telemetry ? data.telemetry.slicer_available : slicerAvailable,
+                false
+            );
+            loadSTL(data.stl_url || '/api/model.stl');
+
+            // Auto-attach the 4-view rendered snapshot to the chat pill so Antigravity sees it
+            attachedFile = { name: `4-view render (${im.filename || 'model'})` };
+            document.getElementById("attFileName").innerText = attachedFile.name;
+            document.getElementById("attPill").style.display = "inline-flex";
+
+            const dimsText = `${Number(bb.size_x || 0).toFixed(1)} × ${Number(bb.size_y || 0).toFixed(1)} × ${Number(bb.size_z || 0).toFixed(1)} mm`;
+            const wtText = im.is_watertight ? "Watertight" : `Non-manifold (${im.non_manifold_edges} edges)`;
+            const previewUrl = `${data.preview_url || '/api/imported-preview.png'}?t=${Date.now()}`;
+            appendBubble(
+                "assistant",
+                `<strong>Imported ${escapeHtml(im.format || '3D')} Model:</strong> <code>${escapeHtml(im.filename || im.part_name)}</code><br>` +
+                `Envelope: <code>${dimsText}</code> • Volume: <code>${Number(im.volume_cm3 || 0).toFixed(2)} cm³</code> • ` +
+                `Topology: <code>${escapeHtml(wtText)}</code> (${im.connected_shells || 1} shell${(im.connected_shells || 1) === 1 ? '' : 's'})<br>` +
+                `<span style="font-size:12px; color:#94a3b8;">Auto-rendered 4-view snapshot is now attached for Antigravity chat, and the model is loaded in the 3D viewport for inspection &amp; slicing.</span>` +
+                `<img class="verify-preview-img" src="${previewUrl}" alt="Imported 4-View Shaded Render">`
+            );
+            closeImportCadModal();
+        }
+
+        async function uploadCadFile(file, statusEl = null) {
+            if (statusEl) statusEl.innerText = `Uploading & rendering 4-view snapshot for ${file.name}...`;
+            const fd = new FormData();
+            fd.append("file", file);
+            try {
+                const res = await fetch("/api/upload-cad", { method: "POST", body: fd });
+                const data = await res.json();
+                if (!res.ok) {
+                    const msg = data.detail || "CAD import failed.";
+                    if (statusEl) statusEl.innerText = `⚠️ ${msg}`;
+                    else appendBubble("assistant", `⚠️ ${escapeHtml(msg)}`);
+                    return;
+                }
+                handleImportedCadResult(data);
+            } catch (err) {
+                const msg = `Network error importing CAD file: ${err.message}`;
+                if (statusEl) statusEl.innerText = `⚠️ ${msg}`;
+                else appendBubble("assistant", `⚠️ ${escapeHtml(msg)}`);
+            }
+        }
+
+        function handleCadModalFileUpload(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const statusEl = document.getElementById("importCadStatus");
+            uploadCadFile(file, statusEl).finally(() => {
+                e.target.value = "";
+            });
+        }
+
+        async function fetchCadUrl(overrideUrl = null) {
+            const inputEl = document.getElementById("cadUrlInput");
+            const url = (overrideUrl || (inputEl ? inputEl.value : "")).trim();
+            const statusEl = document.getElementById("importCadStatus");
+            const btn = document.getElementById("btnFetchCadUrl");
+            if (!url) {
+                statusEl.innerText = "Please paste a GitHub folder URL or direct .STL/.STEP URL.";
+                return;
+            }
+            if (btn) btn.disabled = true;
+            statusEl.style.color = "#38bdf8";
+            statusEl.innerText = overrideUrl ? "Downloading & rendering 4-view snapshot..." : "Fetching URL...";
+
+            try {
+                const res = await fetch("/api/import-url", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ url })
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    statusEl.style.color = "#f87171";
+                    statusEl.innerText = `⚠️ ${data.detail || "Failed to fetch URL."}`;
+                    return;
+                }
+
+                if (data.type === "directory") {
+                    const files = data.files || [];
+                    const container = document.getElementById("githubFilesContainer");
+                    const header = document.getElementById("githubFilesHeader");
+                    const list = document.getElementById("githubFilesList");
+                    header.innerText = `${data.repo} / ${data.path} — ${files.length} CAD file(s) found`;
+                    container.style.display = "flex";
+                    if (files.length === 0) {
+                        list.innerHTML = `<span style="font-size:12px; color:var(--text-muted);">No .STL or .STEP files found in this folder.</span>`;
+                    } else {
+                        list.innerHTML = files.map(f => {
+                            const kb = (f.size / 1024).toFixed(1);
+                            const safeUrl = escapeHtml(f.download_url).replace(/'/g, "&#39;");
+                            return `
+                                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 10px; border-radius:8px; background:var(--bg-elevated); border:1px solid var(--border-subtle);">
+                                    <div style="min-width:0;">
+                                        <div style="font-size:12.5px; color:#fff; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(f.name)}</div>
+                                        <div style="font-size:11px; color:var(--text-muted); font-family:var(--font-mono);">${escapeHtml(f.ext)} • ${kb} KB</div>
+                                    </div>
+                                    <button class="btn-action-ghost" style="flex-shrink:0;" onclick="fetchCadUrl('${safeUrl}')">Import &amp; Render</button>
+                                </div>
+                            `;
+                        }).join("");
+                    }
+                    statusEl.style.color = "#4ade80";
+                    statusEl.innerText = `Select any part below to import into the 3D viewport & render its 4-view snapshot.`;
+                } else {
+                    handleImportedCadResult(data);
+                }
+            } catch (err) {
+                statusEl.style.color = "#f87171";
+                statusEl.innerText = `⚠️ Network error: ${err.message}`;
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
         function handleFile(e) {
             const file = e.target.files[0];
-            if (file) {
-                attachedFile = file;
-                document.getElementById("attFileName").innerText = file.name;
-                document.getElementById("attPill").style.display = "inline-flex";
-
-                const fd = new FormData();
-                fd.append("file", file);
-                fetch("/api/upload-image", { method: "POST", body: fd });
+            if (!file) return;
+            const lower = file.name.toLowerCase();
+            if (lower.endsWith(".stl") || lower.endsWith(".step") || lower.endsWith(".stp")) {
+                uploadCadFile(file);
+                e.target.value = "";
+                return;
             }
+            attachedFile = file;
+            document.getElementById("attFileName").innerText = file.name;
+            document.getElementById("attPill").style.display = "inline-flex";
+
+            const fd = new FormData();
+            fd.append("file", file);
+            fetch("/api/upload-image", { method: "POST", body: fd });
         }
 
         function removeAttachment() {
             attachedFile = null;
             document.getElementById("fileAttach").value = "";
             document.getElementById("attPill").style.display = "none";
+            fetch("/api/clear-attachment", { method: "POST" }).catch(() => {});
         }
 
         let activeCadMode = "generative";

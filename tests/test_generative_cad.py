@@ -347,3 +347,39 @@ def test_stage1_verifier_catches_severing_difference_cut(tmp_path):
     assert s1.passed is False
     assert s1.audit.floating_shells == 1
     assert any("bad_slice" in iss for iss in s1.issues)
+
+
+def test_ingest_stl_and_step_renders_4view_snapshot(tmp_path, monkeypatch):
+    """Importing an STL or STEP file must audit geometry, render a 4-view PNG, and auto-attach it for VLM chat."""
+    from vlm_pipeline.studio import server as studio_server
+
+    # Isolate SESSION_DIR so test never touches user's live studio workspace
+    monkeypatch.setattr(studio_server, "SESSION_DIR", tmp_path)
+    monkeypatch.setattr(studio_server, "ACTIVE_PLAN_FILE", tmp_path / "active_plan.json")
+    (tmp_path / "cad").mkdir(parents=True, exist_ok=True)
+
+    # Create a real STEP and STL box via build123d
+    with b3d.BuildPart() as bp:
+        b3d.Box(30, 20, 10)
+    src_stl = tmp_path / "source_part.STL"
+    src_step = tmp_path / "source_part.STEP"
+    b3d.export_stl(bp.part, str(src_stl))
+    b3d.export_step(bp.part, str(src_step))
+
+    # 1. Ingest STL
+    res_stl = studio_server._ingest_cad_file(src_stl, "source_part.STL")
+    assert res_stl["status"] == "success"
+    assert res_stl["imported"]["format"] == "STL"
+    assert res_stl["imported"]["is_watertight"] is True
+    assert 29.5 <= res_stl["imported"]["bbox_mm"]["size_x"] <= 30.5
+    assert studio_server.state.image_path == tmp_path / "imported_4view.png"
+    assert studio_server.state.image_path.exists()
+    assert studio_server.state.image_path.stat().st_size > 10000
+
+    # 2. Ingest STEP (tessellates to STL + renders 4-view PNG)
+    res_step = studio_server._ingest_cad_file(src_step, "source_part.STEP")
+    assert res_step["status"] == "success"
+    assert res_step["imported"]["format"] == "STEP"
+    assert res_step["has_step"] is True
+    assert studio_server.state.stl_path.exists()
+    assert studio_server.state.step_path.exists()
