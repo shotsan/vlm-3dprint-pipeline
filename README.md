@@ -1,6 +1,6 @@
 # VLM-to-Bambu 3D Printing Pipeline
 
-Autonomous, interactive multimodal CAD-to-manufacturing pipeline connecting Vision-Language Models and local terminal AI agents (**Google Antigravity**, **Claude Code**, Gemini, Claude, OpenAI) directly to **OpenCASCADE B-Rep solid modeling**, **procedural Voronoi/TPMS surface modifiers**, **headless OrcaSlicer**, and **Bambu Lab 3D printers** (P2S, P1S, X1C, A1, A1 Mini).
+Autonomous, interactive multimodal CAD-to-manufacturing workstation and pipeline connecting Vision-Language Models and local terminal AI agents (**Google Antigravity**, **Claude Code**, Gemini, Claude, OpenAI) directly to **OpenCASCADE B-Rep solid modeling**, **2-stage automated CAD verification**, **procedural Voronoi/TPMS surface modifiers**, **headless OrcaSlicer**, and **Bambu Lab 3D printers** (P2S, P1S, X1C, A1, A1 Mini).
 
 📖 **Documentation Site**: [https://shotsan.github.io/vlm-3dprint-pipeline](https://shotsan.github.io/vlm-3dprint-pipeline)  
 📄 **License**: [MIT License](LICENSE)
@@ -9,12 +9,26 @@ Autonomous, interactive multimodal CAD-to-manufacturing pipeline connecting Visi
 
 ## Real-World Studio Showcase
 
-### Interactive 3D Web Studio & Live Streaming Antigravity Chat
-Real-time Z-up Three.js B-Rep viewport with watertight boundary telemetry, explicit CAD AST compilation, and non-blocking token-by-token Antigravity streaming chat (`--output-format stream-json` + `--resume` memory + instant Stop/Cancel):
+### Redesigned Workstation UI, Precision Mechanical & Freeform CAD
+Clean single-row 3-zone workstation header (`File` / `Export` menus, unified AI Engine & Printer status pill bar, and `Print Profile` / `Slice` / `Print` cluster), Z-up Three.js B-Rep viewport with real NumPy/SciPy watertight & floating-shell telemetry, and live token-by-token Antigravity streaming chat (`--output-format stream-json --resume` + instant Stop/Cancel):
 
-![Bambu VLM Studio — 3D Solid Viewport & HUD](docs/images/studio-workspace.png)
+![Bambu VLM Studio — Precision Pinion Gear & Workstation Header](docs/images/studio-pinion-header.png)
+
+![Bambu VLM Studio — Organic Lattice Sculpture Viewport & HUD](docs/images/studio-workspace.png)
 
 ![Live Interactive Streaming Chat with Antigravity](docs/images/studio-streaming-chat.png)
+
+### Mandatory 2-Stage CAD Verifier & Auto-Repair (Before Rendering)
+Every generated CAD plan compiles into an isolated staging directory and passes **two mandatory verification gates** (with up to 2 automatic repair retries and live Stop/Cancel) before rendering to the 3D viewport:
+- **Stage 1 (Deterministic Per-Feature & Topology Gate):** Attributes disconnected/floating solids back to exact `feature_id`(s), detects `DIFFERENCE` cuts that sever a body into floating pieces, and verifies watertight edge pairing, single-body connectivity, `Z=0` grounding, and `256×256×256 mm` envelope bounds.
+- **Stage 2 (4-View Solid-Shaded Visual VLM Verifier):** Renders a fast (~2s) solid-shaded 4-view inspection sheet (`Isometric Front`, `Isometric Back`, `Side XZ`, `Front YZ` with dashed green `Z=0` build plate line and crimson-red highlighting on floating shells) for independent visual QA before promoting the model.
+
+![Stage 2 4-View Shaded Verification Sheet](docs/images/studio-verifier-4view.png)
+
+### `.STL` / `.STEP` & GitHub Repository Folder Importer
+Upload local `.STL` or `.STEP` files (or paste a GitHub `/tree/` folder URL or raw file URL) to inspect them immediately in the Three.js viewport, tessellate `.STEP` via OpenCASCADE, run real topology audits, slice for Bambu Lab printers, and auto-render a 4-view shaded PNG + exact `X × Y × Z mm` dimensions directly into Antigravity chat:
+
+![Import 3D Model (.STL / .STEP / GitHub URL) Modal](docs/images/studio-import-3d.png)
 
 ### Real-Time DFM Inspection & Procedural Surface Modifiers
 Inspect watertight 2-manifold geometry with a world-space GLSL **Overhang Heatmap** (`>45°` red, `30–45°` yellow, printable green), **Wireframe** topology inspection, and shape-agnostic procedural **Voronoi / Gyroid / Schwarz-P / Diamond** surface perforation with zero floating islands:
@@ -26,42 +40,41 @@ Inspect watertight 2-manifold geometry with a world-space GLSL **Overhang Heatma
 ![4-View Procedural Voronoi SDF Surface Audit](docs/images/voronoi-4view-audit.png)
 
 ### Official Bambu Lab Slicer & Print Settings Configurator
-Configure real flattened official Bambu profiles (P2S, P1S, X1C, A1, A1 Mini), nozzle diameters (`0.2–0.8 mm`), calibrated line widths, Tree Slim / Organic / Normal supports, infill patterns, filament temperatures, brim, and AMS slots:
+Configure official flattened Bambu profiles (P2S, P1S, X1C, A1, A1 Mini), nozzle diameters (`0.2–0.8 mm`), calibrated line widths, Tree Slim / Organic / Normal supports, infill patterns, filament temperatures, brim, calibration flags, and AMS slots:
 
 ![Bambu Lab Slicer & Print Settings Modal](docs/images/studio-print-settings.png)
 
 ---
 
-## Overview
-
-Rather than letting an LLM output brittle, non-manifold meshes or unverified scripts, this pipeline combines deterministic B-Rep solid modeling with real-time multimodal iteration:
-
-1. **Interactive Multimodal Chat & AST Synthesis**: Converse naturally with local terminal agents (**Google Antigravity `agy`** with live SSE streaming & persistent `--resume` sessions, or **Claude Code CLI**) as well as Gemini, Claude, or OpenAI APIs. Emits typed `AssemblyPlan` (mechanical catalog) or `GenerativeCADPlan` (explicit 3D `LOFT`, `REVOLVE`, `SWEEP`, `EXTRUDE`) JSON ASTs.
-2. **Physical Boundary Contract Validation**: Pydantic validators enforce printable limits (minimum wall thickness >= 1.2 mm, ISO screw clearance tolerances, heat-set insert draft angles, and 256×256×256 mm build plate bounds).
-3. **Deterministic OpenCASCADE B-Rep Compiler**: Compiles exact mathematical B-Rep solids (`.step`) and watertight 2-manifold meshes (`.stl`) via `build123d` and `bd_warehouse`.
-4. **Shape-Agnostic Procedural Surface Modifiers**: Optional `surface_modifier` stage (`voronoi`, `gyroid`, `schwarz_p`, `diamond`) using exact SDF shell hollowing, morphological thin-feature preservation, and 3D connected-component filtering to guarantee zero floating islands and 100% watertight output.
-5. **Headless Slicing with Official Flattened Bambu Profiles**: Runs OrcaSlicer CLI against official flattened Bambu Lab P2S, P1S, X1C, A1, and A1 Mini machine/process/filament profiles to produce verified `.gcode.3mf` archives with real print time, filament weight, layer count, and support telemetry.
-6. **LAN Discovery, Hardware Dispatch & Desktop Handoff**: Discovers Bambu Lab printers on your network via SSDP multicast (`239.255.255.250:2021`), supports direct LAN FTPS (port 990) + MQTT TLS (port 8883) printing, Bambu Cloud mode, one-click handoff to **Bambu Studio** / **OrcaSlicer**, and direct `.step` / `.gcode.3mf` export.
-
 ## Architecture
 
 ```text
-[Text Prompt / Reference Image]
-      -> [Interactive Streaming Agent (Antigravity / Claude CLI / VLM API)]
+[Text Prompt / Reference Image / Imported .STL or .STEP or GitHub URL]
+      -> [Interactive Streaming Agent (Antigravity `agy` / Claude CLI / VLM API)]
       -> [Pydantic Physical Contract Validator (AssemblyPlan / GenerativeCADPlan)]
-      -> [OpenCASCADE B-Rep Compiler (build123d + bd_warehouse) -> .STEP / .STL]
+      -> [Staged OpenCASCADE B-Rep Compiler (build123d + bd_warehouse) -> .STEP / .STL]
       -> [Optional SDF Surface Modifier (Voronoi / Gyroid / Schwarz-P / Diamond)]
-      -> [Three.js Z-Up Studio: World-Space Overhang Heatmap & Manifold Audit]
+      -> [Mandatory 2-Stage Verifier (Stage 1 Topology + Stage 2 4-View Visual VLM)]
+            └─ fails -> Auto-Repair Loop (up to 2 retries, cancellable)
+            └─ passes -> Promote to Three.js Z-Up Studio Viewport
       -> [Headless OrcaSlicer (Official Bambu P2S/P1S/X1C/A1 Profiles) -> .gcode.3mf]
       -> [Bambu Lab Printer (SSDP LAN FTPS/MQTT, Cloud, or Bambu Studio Handoff)]
 ```
 
-## Mechanical Component Catalog & Generative CAD
+## Core Capabilities
 
-The pipeline supports two complementary CAD engines:
-
-- **Precision Mechanical Catalog (`AssemblyPlan`, 130+ standards)**: Fasteners (ISO 4762, 7380, 10642, DIN 933/934, Ruthex heat-set inserts, ACME leadscrew nuts), bearings (ISO 15 deep groove, LM8UU/LMK8UU linear, pillow blocks), OpenBuilds V-Slot extrusions, involute spur/helical/bevel/planetary gears, GT2 pulleys, NEMA 08–34 & servo mounts, enclosures, compliant snap-fits, and DFM printing aids (45° teardrop bores, honeycomb vents, anti-warp mouse ears).
-- **Freeform Generative CAD (`GenerativeCADPlan`)**: Explicit 3D multi-station `LOFT` (with 3D `origin`, `normal`, `x_dir`, `ruled`, `mirror_y`), `REVOLVE`, `SWEEP`, and `EXTRUDE` operations with clean `BASE` / `JOIN` / `CUT` booleans, plus procedural `surface_modifier` patterns (`voronoi`, `gyroid`, `schwarz_p`, `diamond`).
+1. **Interactive Streaming Chat (`POST /api/chat/stream`, `POST /api/chat/cancel`)**: Live SSE token streaming with Google Antigravity (`agy --output-format stream-json --resume`), persistent multi-turn conversation memory, non-blocking 3D viewport interaction, collapsible CAD JSON inspector, and immediate cancellation.
+2. **Dual CAD Engines (`GenerativeCADPlan` & `AssemblyPlan`)**:
+   - **Freeform Generative CAD**: Explicit 3D multi-station `LOFT` (with explicit `origin`, `normal`, `x_dir`, `ruled`, `mirror_y`), `REVOLVE` (profile-origin anchored), `SWEEP`, `EXTRUDE`, and `PLANE_CUT` (`XY`/`XZ`/`YZ`), plus procedural `surface_modifier` skins (`voronoi`, `gyroid`, `schwarz_p`, `diamond`).
+   - **Precision Mechanical Catalog (130+ standards)**: ISO/DIN fasteners, Ruthex heat-set inserts, ISO 15 & linear bearings, OpenBuilds V-Slot mounts, involute/helical/planetary gears, GT2 pulleys, NEMA 08–34 & servo mounts, enclosures, compliant mechanisms, and DFM aids.
+3. **2-Stage CAD Verification & Pure-Python Topology Auditor**:
+   - Pure NumPy/SciPy binary & ASCII STL auditor (`FallbackMeshEngine.audit_stl`) verifying exact edge-pairing watertightness, connected shell count, mid-air suspended shells (`min_z > 0.5 mm`), and overhang faces.
+   - Staged compilation with per-feature `feature_id` floating/severing attribution + 4-view shaded visual critique (`CADVerifier`), auto-repairing up to 2 times before publishing to the viewport (with explicit `POST /api/verify/force-apply` user override if retries exhaust).
+4. **`.STL` / `.STEP` & GitHub Importer (`POST /api/upload-cad`, `POST /api/import-url`)**:
+   - Direct local upload or GitHub `/tree/` folder browser + raw URL download, automatic `.STEP` OpenCASCADE tessellation, topology audit, and auto-attached 4-view PNG snapshot + exact dimensions for Antigravity chat.
+5. **Official Flattened Bambu Profiles & Hardware Handoff**:
+   - Official flattened profiles for **P2S, P1S, X1C, A1, and A1 Mini** (`vlm_pipeline/resources/profiles/bbl_flattened/`).
+   - Real SSDP multicast LAN auto-discovery (`239.255.255.250:2021`), implicit FTPS (port 990) + MQTT TLS (port 8883) LAN printing, Bambu Cloud mode, one-click **Bambu Studio** / **OrcaSlicer** desktop handoff, and direct `.STEP` / `.gcode.3MF` export.
 
 ## Quickstart
 
@@ -82,7 +95,7 @@ vlm-print setup-slicer
 ```bash
 vlm-print studio --port 8000
 ```
-Open `http://127.0.0.1:8000` in your browser. By default, the Studio connects directly to your local authenticated **Google Antigravity (`agy`)** CLI with live streaming chat, or you can switch providers in **Settings** (`claude-cli`, `gemini`, `anthropic`, `openai`, or `offline`).
+Open `http://127.0.0.1:8000` in your browser. By default, the Studio connects directly to your local authenticated **Google Antigravity (`agy`)** CLI with live streaming chat, or you can switch providers via the top center engine pill (`claude-cli`, `gemini`, `anthropic`, `openai`, or `offline`).
 
 ### Environment Setup (Optional)
 ```bash
@@ -99,7 +112,7 @@ export BAMBU_ACCESS_CODE="12345678"
 
 ### CLI Commands
 ```bash
-# Launch the interactive Web Studio (Three.js viewport + streaming Antigravity chat + slicer UI)
+# Launch the interactive Web Studio (Three.js viewport + streaming Antigravity chat + verifier + slicer UI)
 vlm-print studio --port 8000
 
 # Install & verify headless OrcaSlicer
@@ -111,7 +124,7 @@ vlm-print catalog
 # Run the end-to-end pipeline on an image or technical sketch
 vlm-print run examples/motor_bracket_sample.png --guidance "Mounting holes fit M3 socket head screws"
 
-# Audit any STL file for watertight 2-manifold boundaries and overhangs
+# Audit any STL file for watertight 2-manifold boundaries, floating shells, and overhangs
 vlm-print audit path/to/model.stl
 
 # Query Bambu Lab printer telemetry over local LAN MQTT
@@ -120,12 +133,6 @@ vlm-print status
 # Run as a FastMCP server for Claude Code or Antigravity
 vlm-print mcp
 ```
-
-## Hardware Communication & Print Handoff
-
-- **SSDP Auto-Discovery**: Scans local multicast (`239.255.255.250:2021`) to detect Bambu Lab P2S, P1S, X1C, and A1 series printers, firmware versions, and active connection modes.
-- **Local LAN Mode**: Implicit FTPS (port 990 with TLS session reuse) for `.gcode.3mf` upload + MQTT TLS (port 8883) for telemetry and print start.
-- **Desktop Handoff**: One-click **Bambu Studio** (Flatpak / native) and **OrcaSlicer** launch with the sliced `.gcode.3mf`, plus direct export to `~/Downloads`.
 
 ## License
 

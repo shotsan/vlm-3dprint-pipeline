@@ -732,6 +732,8 @@
                 <div class="nav-title">Architecture</div>
                 <ul class="nav-list">
                     <li class="nav-item"><a href="#architecture">Pipeline Architecture <span class="nav-badge">Core</span></a></li>
+                    <li class="nav-item"><a href="#verifier">2-Stage CAD Verifier <span class="nav-badge">Auto-Fix</span></a></li>
+                    <li class="nav-item"><a href="#import-3d">STL / STEP &amp; GitHub Import <span class="nav-badge">4-View</span></a></li>
                     <li class="nav-item"><a href="#generative-engine">Generative CAD & Voronoi <span class="nav-badge">Loft/SDF</span></a></li>
                 </ul>
             </div>
@@ -774,20 +776,27 @@
             <section id="showcase">
                 <h2 class="section-title">Real-World Studio Showcase</h2>
                 <p>
-                    Actual screenshots captured directly from the live <strong>Bambu VLM Studio</strong> (<code>http://127.0.0.1:8000</code>) inspecting watertight 2-manifold OpenCASCADE + SDF lattice geometry, streaming live Antigravity responses, analyzing print overhangs, and configuring official Bambu Lab profiles.
+                    Actual screenshots captured directly from the live <strong>Bambu VLM Studio</strong> (<code>http://127.0.0.1:8000</code>) showcasing the redesigned 3-zone workstation header, precision mechanical &amp; organic B-Rep solids, mandatory 2-stage CAD verification, <code>.STL</code>/<code>.STEP</code>/GitHub import, live Antigravity streaming chat, overhang heatmaps, and official Bambu Lab profiles.
                 </p>
+
+                <figure class="doc-figure">
+                    <img src="images/studio-pinion-header.png" alt="Bambu VLM Studio — Clean 3-Zone Workstation Header and Precision Pinion Gear">
+                    <figcaption>
+                        <strong>1. Redesigned Single-Row 3-Zone Workstation Header &amp; Precision CAD:</strong> Clean <code>File ▾</code> / <code>Export ▾</code> desktop menus, unified center AI Engine &amp; Printer status pill bar, and right-hand <code>Print Profile</code> / <code>Slice</code> / <code>Print</code> cluster inspecting a watertight <code>so102_gripper_pinion_gear</code> (<code>21.0 × 21.0 × 13.3 mm</code>, <code>0 errors</code>).
+                    </figcaption>
+                </figure>
 
                 <figure class="doc-figure">
                     <img src="images/studio-workspace.png" alt="Bambu VLM Studio — Interactive Z-up 3D Viewport and HUD">
                     <figcaption>
-                        <strong>1. Interactive Z-Up 3D B-Rep Viewport &amp; Telemetry HUD:</strong> Real-time Three.js visualization on a 256×256 mm build plate displaying exact envelope dimensions (<code>105.7 × 49.8 × 96.8 mm</code>), watertight manifold verification (<code>0 errors</code>), active OrcaSlicer profile summary, and one-click <code>.STEP</code> / <code>.3MF</code> / Bambu Studio handoff.
+                        <strong>2. Organic B-Rep &amp; Procedural Lattice Viewport:</strong> Real-time Z-up Three.js visualization on a 256×256 mm build plate displaying exact envelope dimensions (<code>105.7 × 49.8 × 96.8 mm</code>), watertight manifold verification, and active OrcaSlicer profile summary.
                     </figcaption>
                 </figure>
 
                 <figure class="doc-figure">
                     <img src="images/studio-streaming-chat.png" alt="Live Interactive Streaming Chat with Google Antigravity">
                     <figcaption>
-                        <strong>2. Live Token-by-Token Antigravity Streaming Chat:</strong> Powered by <code>POST /api/chat/stream</code> and <code>agy --output-format stream-json --resume</code>. The 3D viewport stays fully rotatable while responses stream live, complete with status pills, persistent multi-turn memory, collapsible CAD JSON inspection, and an instant red <strong>Stop</strong> button (<code>POST /api/chat/cancel</code>).
+                        <strong>3. Live Token-by-Token Antigravity Streaming Chat:</strong> Powered by <code>POST /api/chat/stream</code> and <code>agy --output-format stream-json --resume</code>. The 3D viewport stays fully rotatable while responses stream live, complete with status pills, persistent multi-turn memory, collapsible CAD JSON inspection, and an instant red <strong>Stop</strong> button (<code>POST /api/chat/cancel</code>).
                     </figcaption>
                 </figure>
 
@@ -795,13 +804,13 @@
                     <figure class="doc-figure">
                         <img src="images/studio-overhang-heatmap.png" alt="World-Space Overhang Heatmap Shader">
                         <figcaption>
-                            <strong>3. World-Space Overhang Heatmap:</strong> Custom GLSL shader evaluates surface normals against the build-plate <code>-Z</code> gravity axis (red &gt;45°, yellow 30–45°, green self-supporting).
+                            <strong>4. World-Space Overhang Heatmap:</strong> Custom GLSL shader evaluates surface normals against the build-plate <code>-Z</code> gravity axis (red &gt;45°, yellow 30–45°, green self-supporting).
                         </figcaption>
                     </figure>
                     <figure class="doc-figure">
                         <img src="images/studio-wireframe.png" alt="Watertight Manifold Wireframe Inspection">
                         <figcaption>
-                            <strong>4. Watertight Manifold Wireframe:</strong> Inspect closed triangle topology and strut thickness prior to headless slicing.
+                            <strong>5. Watertight Manifold Wireframe:</strong> Inspect closed triangle topology and strut thickness prior to headless slicing.
                         </figcaption>
                     </figure>
                 </div>
@@ -809,7 +818,7 @@
                 <figure class="doc-figure">
                     <img src="images/studio-print-settings.png" alt="Official Bambu Lab Slicer & Print Settings Modal">
                     <figcaption>
-                        <strong>5. Official Flattened Bambu Lab Slicer &amp; Print Settings:</strong> Configure printer profiles (Bambu Lab P2S, P1S, X1C, A1, A1 Mini), nozzle diameters (<code>0.2–0.8 mm</code>), calibrated line widths, Tree Slim / Organic / Normal supports, infill density/patterns, filament temperatures, brim, calibration flags, and AMS slots.
+                        <strong>6. Official Flattened Bambu Lab Slicer &amp; Print Settings:</strong> Configure printer profiles (Bambu Lab P2S, P1S, X1C, A1, A1 Mini), nozzle diameters (<code>0.2–0.8 mm</code>), calibrated line widths, Tree Slim / Organic / Normal supports, infill density/patterns, filament temperatures, brim, calibration flags, and AMS slots.
                     </figcaption>
                 </figure>
             </section>
@@ -1188,6 +1197,51 @@ vlm-print status</code></pre>
                 </div>
             </section>
 
+            <!-- SECTION: 2-Stage CAD Verifier -->
+            <section id="verifier">
+                <h2 class="section-title">Mandatory 2-Stage CAD Verifier &amp; Auto-Repair</h2>
+                <p>
+                    Instead of blindly rendering newly generated CAD to the viewport, every generated <code>```cad-json</code> candidate compiles into an isolated staging directory (<code>output/studio_active/verify/attempt_N/</code>) and must pass two verification gates (with up to 2 automatic repair retries and live Stop/Cancel) before promotion:
+                </p>
+                <div class="grid-2">
+                    <div class="card">
+                        <div class="card-icon">🧮</div>
+                        <div class="card-title">Stage 1: Per-Feature &amp; Topology Gate</div>
+                        <p class="card-desc">Runs pure NumPy/SciPy binary/ASCII STL edge-pairing watertightness, connected-shell and mid-air floating-shell detection (<code>min_z &gt; 0.5 mm</code>), <code>feature_id</code> solid attribution, severing <code>DIFFERENCE</code> cut checks, and <code>256×256×256 mm</code> envelope validation.</p>
+                    </div>
+                    <div class="card">
+                        <div class="card-icon">👁️</div>
+                        <div class="card-title">Stage 2: 4-View Visual VLM Verifier</div>
+                        <p class="card-desc">Renders a fast (~2s) solid-shaded 4-view verification sheet (Isometric Front/Back, Side XZ, Front YZ with dashed green <code>Z=0</code> build plate line and crimson-red floating shell highlights) for independent read-only visual QA before publishing.</p>
+                    </div>
+                </div>
+                <figure class="doc-figure">
+                    <img src="images/studio-verifier-4view.png" alt="Stage 2 Solid-Shaded 4-View CAD Verification Sheet">
+                    <figcaption>
+                        <strong>Stage 2 Solid-Shaded 4-View Verification Sheet:</strong> Generated automatically via <code>render_stl_4view_sheet()</code> in pure Python/NumPy (zero Blender dependency). If verification fails after all auto-repair retries, the viewport stays untouched and the chat displays the failure report, 4-view sheet, and an explicit <strong>Load Into Viewport Anyway</strong> override (<code>POST /api/verify/force-apply</code>).
+                    </figcaption>
+                </figure>
+            </section>
+
+            <!-- SECTION: STL / STEP & GitHub Import -->
+            <section id="import-3d">
+                <h2 class="section-title">.STL / .STEP &amp; GitHub Folder Importer</h2>
+                <p>
+                    Open <strong>File → Import 3D Model...</strong> (or attach an <code>.stl</code>/<code>.step</code> directly via the chat paperclip) to bring existing 3D parts into Bambu VLM Studio:
+                </p>
+                <ul>
+                    <li style="margin-bottom: 8px;"><strong>Local Upload (<code>POST /api/upload-cad</code>):</strong> Supports <code>.STL</code>, <code>.STEP</code>, and <code>.STP</code> files (tessellating <code>.STEP</code> solids via <code>build123d</code>), loading directly into the Three.js viewport with full overhang heatmap and OrcaSlicer support.</li>
+                    <li style="margin-bottom: 8px;"><strong>GitHub Repository Folder Browser (<code>POST /api/import-url</code>):</strong> Paste either a direct raw file URL or a GitHub <code>/tree/</code> folder URL to list every <code>.STL</code>/<code>.STEP</code> part in that directory for one-click import.</li>
+                    <li style="margin-bottom: 8px;"><strong>Auto 4-View Snapshot for Antigravity Chat:</strong> Every imported model automatically renders a 4-view shaded PNG (<code>GET /api/imported-preview.png</code>) and attaches it alongside exact measured <code>X × Y × Z mm</code> dimensions, volume, and watertightness so Antigravity can inspect, critique, or redesign it visually.</li>
+                </ul>
+                <figure class="doc-figure">
+                    <img src="images/studio-import-3d.png" alt="Import 3D Model (.STL / .STEP / GitHub URL) Modal">
+                    <figcaption>
+                        <strong>Import 3D Model Modal:</strong> Upload local <code>.STL</code>/<code>.STEP</code> files or browse any public GitHub folder URL to import, audit, slice, and visually analyze parts inside Bambu VLM Studio.
+                    </figcaption>
+                </figure>
+            </section>
+
             <!-- SECTION: Web Studio -->
             <section id="web-studio">
                 <h2 class="section-title">Interactive Multimodal Web Studio</h2>
@@ -1195,8 +1249,9 @@ vlm-print status</code></pre>
                     Launch <code>vlm-print studio --port 8000</code> to open the full browser-based workstation:
                 </p>
                 <ul>
-                    <li style="margin-bottom: 8px;"><strong>Z-Up Three.js 3D Viewport:</strong> Interactive orbit camera on a 256×256 mm build plate grid with Solid Shaded, Wireframe, and world-space <strong>Overhang Heatmap</strong> modes, plus live watertightness and envelope dimension HUD.</li>
-                    <li style="margin-bottom: 8px;"><strong>Live Streaming Antigravity Chat (<code>/api/chat/stream</code> &amp; <code>/api/chat/cancel</code>):</strong> Real-time token streaming via Server-Sent Events with persistent multi-turn <code>--resume</code> memory, non-blocking viewport interaction, collapsible CAD JSON inspector, and an immediate red Stop button.</li>
+                    <li style="margin-bottom: 8px;"><strong>Clean 3-Zone Workstation Header:</strong> Left <code>File ▾</code> &amp; <code>Export ▾</code> dropdown menus, center unified AI Engine &amp; Printer status pill bar, and right-hand <code>Print Profile</code> / <code>Slice</code> / <code>Print</code> action cluster.</li>
+                    <li style="margin-bottom: 8px;"><strong>Z-Up Three.js 3D Viewport:</strong> Interactive orbit camera on a 256×256 mm build plate grid with Solid Shaded, Wireframe, and world-space <strong>Overhang Heatmap</strong> modes, plus real watertightness, floating-shell, and envelope dimension HUD.</li>
+                    <li style="margin-bottom: 8px;"><strong>Live Streaming Antigravity Chat &amp; 2-Stage Verifier (<code>/api/chat/stream</code> &amp; <code>/api/chat/cancel</code>):</strong> Real-time token streaming via Server-Sent Events with persistent multi-turn <code>--resume</code> memory, non-blocking viewport interaction, automatic 2-stage verification &amp; repair, collapsible CAD JSON inspector, and an immediate red Stop button.</li>
                     <li style="margin-bottom: 8px;"><strong>Configurable Print Settings &amp; Engine Switching:</strong> Full 2-column Bambu Print Settings modal plus live switching between <strong>Google Antigravity (<code>agy</code>)</strong>, <strong>Claude Code CLI</strong>, <strong>Gemini</strong>, <strong>Claude</strong>, <strong>OpenAI</strong>, and the <strong>Offline Parametric Engine</strong>.</li>
                 </ul>
             </section>
