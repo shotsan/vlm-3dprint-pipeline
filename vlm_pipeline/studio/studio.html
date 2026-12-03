@@ -42,38 +42,77 @@
             -webkit-font-smoothing: antialiased;
         }
 
-        /* Top Bar */
+        /* Top Bar — High-Craft Single-Row Workstation Header */
         header {
-            height: 54px;
-            background: rgba(17, 20, 28, 0.85);
-            backdrop-filter: blur(12px);
+            height: 52px;
+            background: rgba(13, 16, 23, 0.92);
+            backdrop-filter: blur(16px);
             border-bottom: 1px solid var(--border-subtle);
-            padding: 0 24px;
-            display: flex;
-            justify-content: space-between;
+            padding: 0 18px;
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
             align-items: center;
-            z-index: 30;
+            gap: 12px;
+            z-index: 40;
+            user-select: none;
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+        }
+
+        .header-center {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 8px;
+        }
+
+        .header-divider {
+            width: 1px;
+            height: 20px;
+            background: var(--border-subtle);
+            margin: 0 4px;
+            flex-shrink: 0;
         }
 
         .header-brand {
             display: flex;
             align-items: center;
-            gap: 12px;
+            gap: 9px;
+            flex-shrink: 0;
         }
 
         .brand-icon {
-            width: 28px;
-            height: 28px;
+            width: 26px;
+            height: 26px;
             background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
-            border-radius: 8px;
+            border-radius: 7px;
             display: flex;
             align-items: center;
             justify-content: center;
-            box-shadow: 0 0 16px var(--accent-green-glow);
+            box-shadow: 0 0 14px var(--accent-green-glow);
+            flex-shrink: 0;
         }
 
-        .brand-icon svg { width: 16px; height: 16px; fill: #000; }
-        .brand-title { font-weight: 600; font-size: 14px; letter-spacing: -0.01em; color: #fff; }
+        .brand-icon svg { width: 14px; height: 14px; fill: #000; }
+        .brand-title {
+            font-weight: 600;
+            font-size: 13.5px;
+            letter-spacing: -0.015em;
+            color: #f8fafc;
+            white-space: nowrap;
+        }
         .brand-badge {
             background: rgba(255, 255, 255, 0.05);
             border: 1px solid var(--border-subtle);
@@ -82,31 +121,211 @@
             font-size: 11px;
             font-family: var(--font-mono);
             color: var(--text-secondary);
+            white-space: nowrap;
         }
 
-        .header-actions {
+        /* Dropdown Menus (File / Export) */
+        .nav-dropdown {
+            position: relative;
+        }
+
+        .nav-menu-trigger {
+            height: 30px;
+            background: transparent;
+            border: 1px solid transparent;
+            color: var(--text-secondary);
+            padding: 0 10px;
+            border-radius: 7px;
+            font-family: var(--font-sans);
+            font-size: 12.5px;
+            font-weight: 500;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            white-space: nowrap;
+            transition: all 0.15s;
+        }
+        .nav-menu-trigger:hover,
+        .nav-dropdown.open .nav-menu-trigger {
+            background: rgba(255, 255, 255, 0.07);
+            border-color: var(--border-subtle);
+            color: #fff;
+        }
+        .nav-menu-trigger .caret {
+            opacity: 0.6;
+            transition: transform 0.15s;
+        }
+        .nav-dropdown.open .nav-menu-trigger .caret {
+            transform: rotate(180deg);
+        }
+        .ready-badge-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #22c55e;
+            box-shadow: 0 0 6px #22c55e;
+            display: none;
+        }
+
+        .nav-dropdown-panel {
+            position: absolute;
+            top: calc(100% + 6px);
+            left: 0;
+            min-width: 270px;
+            background: rgba(17, 20, 28, 0.98);
+            backdrop-filter: blur(20px);
+            border: 1px solid var(--border-medium);
+            border-radius: 10px;
+            padding: 5px;
+            box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
+            display: none;
+            flex-direction: column;
+            gap: 2px;
+            z-index: 120;
+        }
+        .nav-dropdown.open .nav-dropdown-panel {
+            display: flex;
+        }
+
+        .nav-menu-item {
+            width: 100%;
+            background: transparent;
+            border: none;
+            color: #e2e8f0;
+            padding: 7px 10px;
+            border-radius: 7px;
+            font-family: var(--font-sans);
+            font-size: 12.5px;
+            font-weight: 500;
+            text-decoration: none;
+            text-align: left;
+            cursor: pointer;
             display: flex;
             align-items: center;
-            gap: 12px;
+            justify-content: space-between;
+            gap: 10px;
+            white-space: nowrap;
+            transition: background 0.12s, color 0.12s;
         }
-
-        .printer-pill {
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px solid var(--border-subtle);
-            padding: 5px 12px;
-            border-radius: 20px;
-            font-size: 12px;
+        .nav-menu-item:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.08);
+            color: #fff;
+        }
+        .nav-menu-item:disabled {
+            opacity: 0.42;
+            cursor: not-allowed;
+        }
+        .nav-menu-item-left {
             display: flex;
             align-items: center;
             gap: 8px;
-            color: var(--text-secondary);
-            cursor: pointer;
-            transition: all 0.2s;
         }
-        .printer-pill:hover {
-            background: rgba(255, 255, 255, 0.08);
-            border-color: var(--border-active);
-            color: var(--text-primary);
+        .nav-menu-item-hint {
+            font-size: 10.5px;
+            font-family: var(--font-mono);
+            color: var(--text-muted);
+        }
+        .nav-menu-sep {
+            height: 1px;
+            background: var(--border-subtle);
+            margin: 4px 6px;
+        }
+
+        /* Sleek Single-Line Center Status Pills */
+        .status-pill-group {
+            display: flex;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid var(--border-subtle);
+            border-radius: 999px;
+            padding: 2px;
+            gap: 2px;
+        }
+
+        .printer-pill,
+        .engine-pill {
+            height: 28px;
+            background: transparent;
+            border: 1px solid transparent;
+            padding: 0 11px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 500;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            color: #cbd5e1;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: all 0.15s;
+        }
+        .printer-pill:hover,
+        .engine-pill:hover {
+            background: rgba(255, 255, 255, 0.07);
+            color: #fff;
+        }
+        .status-pill-text {
+            max-width: 190px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .status-pill-sep {
+            width: 1px;
+            height: 14px;
+            background: var(--border-subtle);
+        }
+
+        /* Primary Right Manufacturing Buttons */
+        .btn-toolbar-subtle {
+            height: 30px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border-subtle);
+            color: #cbd5e1;
+            padding: 0 11px;
+            border-radius: 8px;
+            font-family: var(--font-sans);
+            font-size: 12px;
+            font-weight: 500;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            white-space: nowrap;
+            transition: all 0.15s;
+        }
+        .btn-toolbar-subtle:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.09);
+            border-color: var(--border-medium);
+            color: #fff;
+        }
+
+        .btn-slice {
+            height: 30px;
+            background: rgba(56, 189, 248, 0.12);
+            border: 1px solid rgba(56, 189, 248, 0.32);
+            color: #7dd3fc;
+            padding: 0 12px;
+            border-radius: 8px;
+            font-family: var(--font-sans);
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            white-space: nowrap;
+            transition: all 0.15s;
+        }
+        .btn-slice:hover:not(:disabled) {
+            background: rgba(56, 189, 248, 0.22);
+            border-color: rgba(56, 189, 248, 0.55);
+            color: #fff;
+        }
+        .btn-slice:disabled {
+            opacity: 0.5;
+            cursor: wait;
         }
         .discovered-printer-card {
             background: rgba(255, 255, 255, 0.04);
@@ -213,24 +432,6 @@
             cursor: pointer;
         }
 
-        .engine-pill {
-            background: rgba(56, 189, 248, 0.08);
-            border: 1px solid rgba(56, 189, 248, 0.25);
-            padding: 5px 12px;
-            border-radius: 20px;
-            font-size: 11.5px;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            color: #38bdf8;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-        .engine-pill:hover {
-            background: rgba(56, 189, 248, 0.16);
-            border-color: rgba(56, 189, 248, 0.4);
-        }
-
         .btn-action-ghost {
             background: rgba(255, 255, 255, 0.05);
             border: 1px solid var(--border-subtle);
@@ -240,9 +441,10 @@
             font-size: 12px;
             font-weight: 500;
             cursor: pointer;
-            display: flex;
+            display: inline-flex;
             align-items: center;
             gap: 6px;
+            white-space: nowrap;
             transition: all 0.2s;
         }
         .btn-action-ghost:hover {
@@ -336,28 +538,31 @@
         }
 
         .btn-print {
+            height: 30px;
             background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
-            color: #000;
+            color: #031308;
             font-weight: 600;
-            padding: 7px 16px;
+            padding: 0 13px;
             border-radius: 8px;
             border: none;
             font-size: 12px;
             cursor: pointer;
-            display: flex;
+            display: inline-flex;
             align-items: center;
             gap: 6px;
-            box-shadow: 0 2px 10px rgba(34, 197, 94, 0.3);
-            transition: all 0.2s;
+            white-space: nowrap;
+            box-shadow: 0 2px 10px rgba(34, 197, 94, 0.28);
+            transition: all 0.15s;
         }
 
-        .btn-print:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(34, 197, 94, 0.4); }
+        .btn-print:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(34, 197, 94, 0.42); }
+        .btn-print:disabled { cursor: not-allowed; box-shadow: none; }
 
         /* Studio Main Layout: 3D Canvas on LEFT, Chat on RIGHT */
         .studio-layout {
             display: flex;
             flex: 1;
-            height: calc(100vh - 54px);
+            height: calc(100vh - 52px);
             overflow: hidden;
         }
 
@@ -407,6 +612,8 @@
         .hud-stat {
             display: flex;
             justify-content: space-between;
+            align-items: center;
+            gap: 16px;
             font-size: 12px;
             margin-bottom: 6px;
         }
@@ -888,54 +1095,106 @@
 </head>
 <body>
     <header>
-        <div class="header-brand">
-            <div class="brand-icon">
-                <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+        <!-- LEFT: Brand + Clean Desktop Menus (File / Export) -->
+        <div class="header-left">
+            <div class="header-brand">
+                <div class="brand-icon">
+                    <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+                </div>
+                <div class="brand-title">Bambu VLM Studio</div>
             </div>
-            <div class="brand-title">Bambu VLM Studio</div>
-            <div class="brand-badge">OpenCASCADE B-Rep</div>
+
+            <div class="header-divider"></div>
+
+            <div class="nav-dropdown" id="fileDropdown">
+                <button class="nav-menu-trigger" onclick="toggleNavDropdown('fileDropdown', event)">
+                    File
+                    <svg class="caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
+                <div class="nav-dropdown-panel">
+                    <button class="nav-menu-item" onclick="closeNavDropdowns(); openImportCadModal();">
+                        <span class="nav-menu-item-left">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                            Import 3D Model...
+                        </span>
+                        <span class="nav-menu-item-hint">STL / STEP / GitHub</span>
+                    </button>
+                    <button class="nav-menu-item" onclick="closeNavDropdowns(); resetDesign();">
+                        <span class="nav-menu-item-left">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M3 21v-5h5"/></svg>
+                            New Design
+                        </span>
+                        <span class="nav-menu-item-hint">Reset</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="nav-dropdown" id="exportDropdown">
+                <button class="nav-menu-trigger" onclick="toggleNavDropdown('exportDropdown', event)">
+                    Export
+                    <span class="ready-badge-dot" id="exportReadyDot" title="Sliced .gcode.3mf ready"></span>
+                    <svg class="caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
+                <div class="nav-dropdown-panel">
+                    <a href="/api/model.step" class="nav-menu-item" id="btnDownloadStep" download onclick="closeNavDropdowns()">
+                        <span class="nav-menu-item-left">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                            Download CAD Solid
+                        </span>
+                        <span class="nav-menu-item-hint">.STEP</span>
+                    </a>
+                    <button class="nav-menu-item" id="btnDownload3mf" onclick="closeNavDropdowns(); downloadOrSave3mf(true);" disabled title="Slice Model first">
+                        <span class="nav-menu-item-left">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                            Save Sliced Project
+                        </span>
+                        <span class="nav-menu-item-hint">.3MF</span>
+                    </button>
+                    <div class="nav-menu-sep"></div>
+                    <button class="nav-menu-item" id="btnOpenBambuStudio" onclick="closeNavDropdowns(); openExternalApp('bambu-studio');" disabled title="Slice Model first">
+                        <span class="nav-menu-item-left">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                            Open in Bambu Studio
+                        </span>
+                        <span class="nav-menu-item-hint">Cloud</span>
+                    </button>
+                    <button class="nav-menu-item" id="btnOpenOrca" onclick="closeNavDropdowns(); openExternalApp('orca');" disabled title="Slice Model first">
+                        <span class="nav-menu-item-left">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                            Open in OrcaSlicer
+                        </span>
+                        <span class="nav-menu-item-hint">Local</span>
+                    </button>
+                </div>
+            </div>
         </div>
 
-        <div class="header-actions">
-            <div class="engine-pill" id="enginePill" onclick="openSettingsModal()" title="Click to configure AI / CAD Engine">
-                <div class="status-dot" id="engineDot" style="background: #64748b; box-shadow: none;"></div>
-                <span id="engineLabel">Engine: Loading...</span>
+        <!-- CENTER: Unified Live Status Pills (AI Engine + Printer) -->
+        <div class="header-center">
+            <div class="status-pill-group">
+                <div class="engine-pill" id="enginePill" onclick="openSettingsModal()" title="Configure AI / CAD Engine">
+                    <div class="status-dot" id="engineDot" style="background: #64748b; box-shadow: none;"></div>
+                    <span class="status-pill-text" id="engineLabel">Loading...</span>
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" style="opacity:0.55;"><polyline points="6 9 12 15 18 9"/></svg>
+                </div>
+                <div class="status-pill-sep"></div>
+                <div class="printer-pill" id="printerPill" onclick="openPrinterModal()" title="Inspect LAN / Cloud Printers & Access Code">
+                    <div class="status-dot" id="printerDot" style="background: #64748b; box-shadow: none;"></div>
+                    <span class="status-pill-text" id="printerState">Scanning LAN...</span>
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" style="opacity:0.55;"><polyline points="6 9 12 15 18 9"/></svg>
+                </div>
             </div>
-            <div class="printer-pill" id="printerPill" onclick="openPrinterModal()" title="Click to inspect discovered LAN printers & configure Access Code">
-                <div class="status-dot" id="printerDot" style="background: #64748b; box-shadow: none;"></div>
-                <span id="printerState">Printer: Scanning LAN...</span>
-            </div>
-            <button class="btn-action-ghost" onclick="openImportCadModal()" title="Import .STL / .STEP file or GitHub repository URL">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                Import 3D
-            </button>
-            <button class="btn-action-ghost" onclick="resetDesign()" title="Start New Design / Clear Session">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M3 21v-5h5"/></svg>
-                New Design
-            </button>
-            <button class="btn-action-ghost" onclick="openSettingsModal()" title="Engine & API Settings">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                Settings
-            </button>
-            <a href="/api/model.step" class="btn-download-step" id="btnDownloadStep" download>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
-                .STEP
-            </a>
-            <button class="btn-download-step" id="btnDownload3mf" onclick="downloadOrSave3mf(true)" disabled style="opacity: 0.4; cursor: pointer;" title="Save sliced .gcode.3mf to ~/Downloads (Slice Model first)">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
-                .3MF
-            </button>
-            <button class="btn-action-ghost" id="btnOpenBambuStudio" onclick="openExternalApp('bambu-studio')" disabled style="opacity: 0.4;" title="Open sliced .gcode.3mf in Bambu Studio to print via Cloud">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-                Bambu Studio
-            </button>
-            <button class="btn-action-ghost" id="btnPrintSettings" onclick="openPrintSettingsModal()" title="Configure Bambu Print Settings (Nozzle, Line Width, Tree Supports, Infill, Temps)">
+        </div>
+
+        <!-- RIGHT: Primary Manufacturing Actions (Profile, Slice, Print) -->
+        <div class="header-right">
+            <button class="btn-toolbar-subtle" id="btnPrintSettings" onclick="openPrintSettingsModal()" title="Configure Bambu Print Profile (Nozzle, Line Width, Tree Supports, Infill, Temps)">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-                Print Settings
+                Print Profile
             </button>
-            <button class="btn-action-ghost" id="btnSlice" onclick="triggerSlice()" title="Generate G-code Toolpaths via Slicer CLI">
+            <button class="btn-slice" id="btnSlice" onclick="triggerSlice()" title="Generate G-code Toolpaths via OrcaSlicer">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-                Slice Model
+                Slice
             </button>
             <button class="btn-print" id="btnPrint" onclick="dispatchToBambu()" disabled style="opacity: 0.4;">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg>
@@ -1654,40 +1913,67 @@
             }
         }
 
+        function toggleNavDropdown(id, evt) {
+            if (evt) evt.stopPropagation();
+            const target = document.getElementById(id);
+            const wasOpen = target && target.classList.contains("open");
+            closeNavDropdowns();
+            if (target && !wasOpen) {
+                target.classList.add("open");
+            }
+        }
+
+        function closeNavDropdowns() {
+            document.querySelectorAll(".nav-dropdown.open").forEach(el => el.classList.remove("open"));
+        }
+
+        document.addEventListener("click", (e) => {
+            if (!e.target.closest(".nav-dropdown")) {
+                closeNavDropdowns();
+            }
+        });
+
         let activeConnectionMode = "lan";
 
         function syncPrintButton() {
             const btn = document.getElementById("btnPrint");
             const label = document.getElementById("btnPrintLabel");
             const dl3mf = document.getElementById("btnDownload3mf");
+            const btnBs = document.getElementById("btnOpenBambuStudio");
+            const btnOrca = document.getElementById("btnOpenOrca");
+            const exportDot = document.getElementById("exportReadyDot");
             const modelName = activePrinterInfo && activePrinterInfo.model_name ? activePrinterInfo.model_name : null;
             const modeTag = activeConnectionMode === "cloud" ? "Cloud" : "LAN";
 
             if (modelName) {
-                label.innerText = `Print ${modelName.replace("Bambu Lab ", "")} (${modeTag})`;
+                label.innerText = `Print ${modelName.replace("Bambu Lab ", "")}`;
             } else {
-                label.innerText = `Print (${modeTag})`;
+                label.innerText = `Print`;
             }
 
+            if (exportDot) {
+                exportDot.style.display = hasSliced3mf ? "inline-block" : "none";
+            }
             if (dl3mf) {
                 dl3mf.disabled = !hasSliced3mf;
-                dl3mf.style.opacity = hasSliced3mf ? "1" : "0.4";
-                dl3mf.title = hasSliced3mf ? "Save sliced .gcode.3mf to ~/Downloads" : "Slice Model first";
+                dl3mf.title = hasSliced3mf ? "Save sliced .gcode.3mf to ~/Downloads" : "Slice first to enable .3MF export";
             }
-            const btnBs = document.getElementById("btnOpenBambuStudio");
             if (btnBs) {
                 btnBs.disabled = !hasSliced3mf;
-                btnBs.style.opacity = hasSliced3mf ? "1" : "0.4";
-                btnBs.title = hasSliced3mf ? "Open sliced .gcode.3mf in Bambu Studio (Cloud Print)" : "Slice Model first";
+                btnBs.title = hasSliced3mf ? "Open sliced .gcode.3mf in Bambu Studio (Cloud Print)" : "Slice first";
+            }
+            if (btnOrca) {
+                btnOrca.disabled = !hasSliced3mf;
+                btnOrca.title = hasSliced3mf ? "Open sliced .gcode.3mf in OrcaSlicer" : "Slice first";
             }
 
             const canPrint = hasSliced3mf && printerIsOnline;
             btn.disabled = !canPrint;
             btn.style.opacity = canPrint ? "1" : "0.4";
             if (!printerIsOnline) {
-                btn.title = modelName ? `${modelName} not connected in ${modeTag} mode (click printer badge)` : "No printer connected";
+                btn.title = modelName ? `${modelName} not connected in ${modeTag} mode (click printer pill)` : "No printer connected";
             } else if (!hasSliced3mf) {
-                btn.title = "Click 'Slice Model' first to generate 3MF toolpaths";
+                btn.title = "Click 'Slice' first to generate 3MF toolpaths";
             } else {
                 btn.title = `Send sliced 3MF to ${modelName || 'printer'} via ${modeTag}`;
             }
@@ -1878,20 +2164,25 @@
                         document.getElementById("printerModelInput").value = activePrinterInfo.model_name || "";
                     }
 
+                    const compactModel = shortName.replace("Bambu Lab ", "");
+                    const pillEl = document.getElementById("printerPill");
                     if (data.state === "ONLINE") {
                         const gstate = (data.mqtt && data.mqtt.gcode_state) ? data.mqtt.gcode_state : "ONLINE";
-                        stateEl.innerText = `${modePrefix} • ${shortName}${nick}: ${gstate}`;
+                        stateEl.innerText = `${compactModel} • ${gstate}`;
+                        if (pillEl) pillEl.title = `${modePrefix} • ${shortName}${nick}: ${gstate} (click to manage)`;
                         dotEl.style.background = "#22c55e";
                         dotEl.style.boxShadow = "0 0 8px #22c55e";
                     } else if (data.state === "DISCOVERED" || data.state === "AUTH_REQUIRED") {
                         const sub = activeConnectionMode === "cloud"
-                            ? "Sign in to Cloud"
-                            : (activePrinterInfo.connect_mode === "cloud" ? "Printer in Cloud Mode" : "Needs Access Code");
-                        stateEl.innerText = `${modePrefix} • ${shortName}${nick}: ${sub}`;
+                            ? "Cloud Sign-In"
+                            : (activePrinterInfo.connect_mode === "cloud" ? "Cloud Mode" : "Access Code");
+                        stateEl.innerText = `${compactModel} • ${sub}`;
+                        if (pillEl) pillEl.title = `${modePrefix} • ${shortName}${nick}: ${sub} (click to configure)`;
                         dotEl.style.background = "#f59e0b";
                         dotEl.style.boxShadow = "0 0 8px #f59e0b";
                     } else {
-                        stateEl.innerText = `${modePrefix} • ${shortName}${nick}: Offline`;
+                        stateEl.innerText = `${compactModel} • Offline`;
+                        if (pillEl) pillEl.title = `${modePrefix} • ${shortName}${nick}: Offline (click to configure)`;
                         dotEl.style.background = "#ef4444";
                         dotEl.style.boxShadow = "0 0 8px #ef4444";
                     }
@@ -2117,33 +2408,33 @@
                 const dot = document.getElementById("engineDot");
 
                 if (provider === "antigravity" || provider === "agy") {
-                    activeEngineName = "Antigravity (Local Agent)";
-                    label.innerText = "Engine: Antigravity (Local Agent)";
+                    activeEngineName = "Antigravity";
+                    label.innerText = "Antigravity";
                     dot.style.background = "#a855f7";
                     dot.style.boxShadow = "0 0 8px #a855f7";
                 } else if (provider === "claude-cli") {
-                    activeEngineName = "Claude Code CLI";
-                    label.innerText = "Engine: Claude Code CLI";
+                    activeEngineName = "Claude CLI";
+                    label.innerText = "Claude CLI";
                     dot.style.background = "#f97316";
                     dot.style.boxShadow = "0 0 8px #f97316";
                 } else if (provider === "offline") {
                     activeEngineName = "Offline CAD";
-                    label.innerText = "Engine: Offline CAD";
+                    label.innerText = "Offline CAD";
                     dot.style.background = "#38bdf8";
                     dot.style.boxShadow = "0 0 8px #38bdf8";
                 } else if (provider === "gemini") {
-                    activeEngineName = `Gemini (${data.has_api_key ? 'Connected' : 'No Key'})`;
-                    label.innerText = `Engine: ${activeEngineName}`;
+                    activeEngineName = `Gemini`;
+                    label.innerText = data.has_api_key ? "Gemini" : "Gemini (No Key)";
                     dot.style.background = data.has_api_key ? "#4ade80" : "#f59e0b";
                     dot.style.boxShadow = data.has_api_key ? "0 0 8px #4ade80" : "0 0 8px #f59e0b";
                 } else if (provider === "anthropic") {
-                    activeEngineName = `Claude (${data.has_api_key ? 'Connected' : 'No Key'})`;
-                    label.innerText = `Engine: ${activeEngineName}`;
+                    activeEngineName = `Claude`;
+                    label.innerText = data.has_api_key ? "Claude" : "Claude (No Key)";
                     dot.style.background = data.has_api_key ? "#4ade80" : "#f59e0b";
                     dot.style.boxShadow = data.has_api_key ? "0 0 8px #4ade80" : "0 0 8px #f59e0b";
                 } else if (provider === "openai") {
-                    activeEngineName = `GPT-4o (${data.has_api_key ? 'Connected' : 'No Key'})`;
-                    label.innerText = `Engine: ${activeEngineName}`;
+                    activeEngineName = `GPT-4o`;
+                    label.innerText = data.has_api_key ? "GPT-4o" : "GPT-4o (No Key)";
                     dot.style.background = data.has_api_key ? "#4ade80" : "#f59e0b";
                     dot.style.boxShadow = data.has_api_key ? "0 0 8px #4ade80" : "0 0 8px #f59e0b";
                 }
