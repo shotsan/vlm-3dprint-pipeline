@@ -10,6 +10,7 @@ import json
 import shutil
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, Generator, List, Optional
 
@@ -103,6 +104,7 @@ class AntigravityStreamBridge:
             self._cancelled = False
 
         yield {"type": "status", "message": "Connecting to Antigravity..."}
+        turn_t0 = time.monotonic()
 
         try:
             proc = subprocess.Popen(
@@ -213,7 +215,7 @@ class AntigravityStreamBridge:
                 "type": "result",
                 "response": response_text,
                 "conversation_id": self.conversation_id,
-                "duration_seconds": (final_result or {}).get("duration_seconds", 0.0),
+                "duration_seconds": round(time.monotonic() - turn_t0, 1),
                 "usage": (final_result or {}).get("usage", {}),
             }
         finally:

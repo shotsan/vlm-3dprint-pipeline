@@ -27,6 +27,7 @@ from vlm_pipeline.bambu.discovery import BambuDiscoveryService
 from vlm_pipeline.vision.vlm_client import VLMClient
 from vlm_pipeline.vision.agy_stream import AntigravityStreamBridge
 from vlm_pipeline.workflow.verifier import CADVerifier, Stage1Result, Stage2Result, render_stl_4view_sheet
+from vlm_pipeline.engine.sculta_engine import ScultaEngine
 
 
 app = FastAPI(title="Bambu VLM 3D Studio")
@@ -52,6 +53,7 @@ SESSION_DIR.mkdir(parents=True, exist_ok=True)
 class SessionState:
     image_path: Optional[Path] = None
     assembly_plan: Optional[Any] = None
+    sculta_script: Optional[str] = None
     stl_path: Optional[Path] = None
     step_path: Optional[Path] = None
     sliced_3mf_path: Optional[Path] = None
@@ -67,6 +69,7 @@ state = SessionState()
 
 PRINT_SETTINGS_FILE = SESSION_DIR / "print_settings.json"
 ACTIVE_PLAN_FILE = SESSION_DIR / "active_plan.json"
+ACTIVE_SCULTA_FILE = SESSION_DIR / "active_sculta.sculta"
 if PRINT_SETTINGS_FILE.exists():
     try:
         state.print_settings = PrintSettings(**json.loads(PRINT_SETTINGS_FILE.read_text(encoding="utf-8")))
@@ -83,6 +86,14 @@ if ACTIVE_PLAN_FILE.exists():
             state.assembly_plan = AssemblyPlan(**_plan_data)
     except Exception:
         state.assembly_plan = None
+
+if ACTIVE_SCULTA_FILE.exists():
+    try:
+        _sc_text = ACTIVE_SCULTA_FILE.read_text(encoding="utf-8").strip()
+        if _sc_text:
+            state.sculta_script = _sc_text
+    except Exception:
+        state.sculta_script = None
 
 
 def _save_print_settings() -> None:
@@ -229,6 +240,7 @@ async def reset_session():
     agy_bridge.reset()
     cad_verifier.cancel()
     state.assembly_plan = None
+    state.sculta_script = None
     state.image_path = None
     state.chat_history = []
     state.stl_path = None
@@ -239,11 +251,12 @@ async def reset_session():
     state.verify_preview_path = None
     state.imported_preview_path = None
     state.imported_model_info = None
-    if ACTIVE_PLAN_FILE.exists():
-        try:
-            ACTIVE_PLAN_FILE.unlink()
-        except OSError:
-            pass
+    for _p in (ACTIVE_PLAN_FILE, ACTIVE_SCULTA_FILE):
+        if _p.exists():
+            try:
+                _p.unlink()
+            except OSError:
+                pass
     return {"status": "success", "message": "Session reset. Ready for new component design."}
 
 
@@ -341,13 +354,15 @@ def _ingest_cad_file(src_path: Path, original_name: str, source_url: Optional[st
         title=f"Imported 3D Model — {original_name}",
     )
 
-    # Clear stale generated AST so Antigravity inspects the newly imported model cleanly
+    # Clear stale generated AST / Sculta script so Antigravity inspects the newly imported model cleanly
     state.assembly_plan = None
-    if ACTIVE_PLAN_FILE.exists():
-        try:
-            ACTIVE_PLAN_FILE.unlink()
-        except OSError:
-            pass
+    state.sculta_script = None
+    for _p in (ACTIVE_PLAN_FILE, ACTIVE_SCULTA_FILE):
+        if _p.exists():
+            try:
+                _p.unlink()
+            except OSError:
+                pass
     state.pending_candidate = None
     state.sliced_3mf_path = None
     state.stl_path = dst_stl
@@ -732,11 +747,12 @@ Current Design AST (compact):
 
 
 def _build_interactive_agy_prompt(user_msg: str, mode: str, is_first_turn: bool) -> str:
-    """Builds a clean conversational + optional CAD-JSON prompt (zero hardcoded examples or canned prose)."""
+    """Builds a clean conversational + optional CAD-JSON or Sculta-Pipe prompt (zero hardcoded examples)."""
     mode_map = {
         "generative": "FREEFORM ORGANIC (explicit 3D LOFT/REVOLVE/SWEEP/EXTRUDE features + optional surface_modifier)",
         "assembly": "PRECISION MECHANICAL (AssemblyPlan catalog components + CSG operations + optional surface_modifier)",
         "hybrid": "HYBRID (explicit 3D freeform features anchored to a flat Z=0 base + optional surface_modifier)",
+        "sculta": "SCULTA-PIPE RUST ENGINE (fast declarative watertight pipe syntax + assert contracts + direct STL boolean modification)",
     }
     mode_desc = mode_map.get(mode, mode_map["generative"])
     compact_ast = (
@@ -770,12 +786,19 @@ def _build_interactive_agy_prompt(user_msg: str, mode: str, is_first_turn: bool)
     if state.imported_model_info:
         im = state.imported_model_info
         bb = im.get("bbox_mm") or {}
+        stl_fname = state.stl_path.name if state.stl_path else im.get("filename")
+        sculta_load_hint = (
+            f"\n- Direct Sculta STL modification: you can load this exact mesh directly with `load(\"{stl_fname}\", yup=false) | repair()` and chain `| add(...)`, `| cut(...)`, `| bevel(...)`, `| align_z0(0)`!"
+            if mode == "sculta" and stl_fname
+            else ""
+        )
         imported_note = (
             f"[Imported 3D Model Loaded in Viewport]: {im.get('filename')} ({im.get('format')})\n"
             f"- Envelope: {bb.get('size_x', 0):.1f} x {bb.get('size_y', 0):.1f} x {bb.get('size_z', 0):.1f} mm "
             f"(X=[{bb.get('min_x', 0):.1f},{bb.get('max_x', 0):.1f}], Y=[{bb.get('min_y', 0):.1f},{bb.get('max_y', 0):.1f}], Z=[{bb.get('min_z', 0):.1f},{bb.get('max_z', 0):.1f}])\n"
             f"- Volume: {im.get('volume_cm3', 0):.2f} cm³, Watertight: {im.get('is_watertight')} "
             f"(non_manifold_edges={im.get('non_manifold_edges')}, shells={im.get('connected_shells')}, floating={im.get('floating_shells')}, overhangs>45°={im.get('overhang_faces')})"
+            f"{sculta_load_hint}"
         )
 
     tool_rule = (
@@ -784,6 +807,34 @@ def _build_interactive_agy_prompt(user_msg: str, mode: str, is_first_turn: bool)
         if has_attached_img
         else "IMPORTANT: DO NOT USE ANY TOOLS, BASH COMMANDS, OR FILE OPERATIONS. REPLY DIRECTLY IN CHAT.\n\n"
     )
+
+    # Sculta-Pipe mode prompt (compact live spec from installed sculta binary)
+    if mode == "sculta":
+        live_spec = ScultaEngine.get_spec_reference()
+        sculta_rules = (
+            tool_rule +
+            "You are an interactive Computational CAD Assistant collaborating directly with the user inside Bambu VLM Studio using the **Sculta-Pipe** Rust CAD engine.\n"
+            "COMMUNICATION RULES:\n"
+            "1. Talk naturally, concisely, and interactively. If the user is only asking a question without requesting a geometry change, reply in plain text ONLY (no ```sculta block).\n"
+            "2. When creating or modifying 3D geometry, write a brief natural response AND include ONE fenced ```sculta block containing ONLY valid Sculta-Pipe code.\n"
+            "3. ALWAYS start the script with `units(\"mm\")` and assign the final part to a descriptive snake_case variable name (the last assigned part exports automatically).\n"
+            "4. ALWAYS end the script with `| align_z0(0)` on the final part followed by `assert grounded(<part>, 0)` and `assert connected(<part>)` so floating or disconnected geometry is impossible.\n"
+            "5. Build volume: 256x256x256 mm, minimum wall thickness >= 1.2 mm. Build ONLY what the user requested (zero unrequested/spurious objects).\n"
+            "6. If an imported STL is loaded in the viewport and the user asks to modify it directly, use `load(\"<stl_filename>\", yup=false) | repair()` as the base and apply boolean `| add(...)` / `| cut(...)` / `| smooth_add(...)` / `| smooth_cut(...)`.\n"
+            f"\n[Official Installed Sculta-Pipe Spec]:\n{live_spec}\n"
+        )
+        sections = [sculta_rules]
+        if state.sculta_script:
+            sections.append(f"[Current Active Sculta-Pipe Script]:\n```sculta\n{state.sculta_script}\n```")
+        if imported_note:
+            sections.append(imported_note)
+        if audit_summary:
+            sections.append(audit_summary)
+        if img_note:
+            sections.append(img_note)
+        sections.append(f"[Active Modeling Mode]: {mode_desc}")
+        sections.append(f"[User Message]: {user_msg}")
+        return "\n\n".join(sections)
 
     if is_first_turn:
         preamble = (
@@ -843,6 +894,19 @@ def _build_interactive_agy_prompt(user_msg: str, mode: str, is_first_turn: bool)
         "Keep every feature physically connected with >=1.5mm overlap, zero floating/suspended parts, zero unrequested objects, explicit normal/x_dir frames, and safe DIFFERENCE cuts.)"
     )
     return "\n\n".join(parts)
+
+
+def _extract_sculta_block(full_text: str) -> tuple[str, Optional[str]]:
+    """Separates conversational prose from an optional ```sculta / ```sculta-pipe code block."""
+    pattern = re.compile(r"```(?:sculta-pipe|sculta)\s*([\s\S]*?)```", re.IGNORECASE)
+    matches = list(pattern.finditer(full_text))
+    if matches:
+        m = matches[-1]
+        code = m.group(1).strip()
+        if code:
+            prose = (full_text[:m.start()] + full_text[m.end():]).strip()
+            return prose, code
+    return full_text.strip(), None
 
 
 def _extract_cad_block(full_text: str) -> tuple[str, Optional[Dict[str, Any]], Optional[str]]:
@@ -962,6 +1026,93 @@ def _compile_candidate_to_staging(
     }
 
 
+def _infer_sculta_part_name(script: str) -> str:
+    """Infers the exported part name from the last top-level assignment in a Sculta-Pipe script."""
+    assigned = re.findall(r"^\s*([A-Za-z][A-Za-z0-9_]*)\s*=", script, re.MULTILINE)
+    for name in reversed(assigned):
+        if not name.startswith("_") and name not in ("units", "assert"):
+            return _sanitize_cad_stem(name)
+    return "sculta_part"
+
+
+def _compile_sculta_candidate_to_staging(
+    script: str,
+    attempt_idx: int,
+) -> Dict[str, Any]:
+    """Evaluates a Sculta-Pipe script into isolated staging, runs Stage 1 + print lint, and prepares 4-view PNG."""
+    verify_dir = SESSION_DIR / "verify"
+    staging_dir = verify_dir / f"attempt_{attempt_idx}"
+    if staging_dir.exists():
+        shutil.rmtree(staging_dir, ignore_errors=True)
+    staging_dir.mkdir(parents=True, exist_ok=True)
+
+    part_name = _infer_sculta_part_name(script)
+    import_dir = state.stl_path.parent if (state.stl_path and state.stl_path.exists()) else (SESSION_DIR / "cad")
+
+    sc_res = ScultaEngine.eval_script(
+        script=script,
+        output_dir=staging_dir / "cad",
+        part_name=part_name,
+        allow_import_dir=import_dir,
+        render_size=1024,
+        export_step=True,
+        strict=True,
+    )
+    if not sc_res.ok or not sc_res.stl_path:
+        raise ValueError(sc_res.error or "Sculta evaluation failed.")
+
+    stage1 = CADVerifier.run_stage1(sc_res.stl_path)
+    # Include Sculta print-profile lint findings as Stage 1 warnings (or issues if critical)
+    for finding in sc_res.lint_findings:
+        stage1.warnings.append(f"Sculta lint: {finding}")
+
+    # Prefer Sculta's fast 10ms 1024px quad PNG when grounded; if floating shells exist, render our red-highlight 4-view sheet
+    preview_png = sc_res.preview_png
+    if (stage1.audit and stage1.audit.floating_shells > 0) or not (preview_png and preview_png.exists()):
+        preview_png = staging_dir / "verify_4view.png"
+        render_stl_4view_sheet(
+            sc_res.stl_path,
+            preview_png,
+            title=f"Sculta Verification Sheet (Attempt {attempt_idx}) — {part_name}",
+        )
+
+    latest_preview = verify_dir / "latest_4view.png"
+    shutil.copy2(preview_png, latest_preview)
+    state.verify_preview_path = latest_preview
+
+    audit = stage1.audit
+    telemetry = {
+        "part_name": part_name,
+        "engine": "sculta",
+        "sculta_elapsed_ms": round(sc_res.elapsed_ms, 2),
+        "is_watertight": audit.is_watertight if audit else False,
+        "non_manifold_edges": audit.non_manifold_edges if audit else 0,
+        "connected_shells": audit.connected_shells if audit else 0,
+        "floating_shells": audit.floating_shells if audit else 0,
+        "floating_shell_bounds": audit.floating_shell_bounds if audit else [],
+        "audit_notes": audit.audit_notes if audit else [],
+        "overhang_faces": audit.overhang_faces_exceeding_threshold if audit else 0,
+        "is_sliced": False,
+        "slicer_status": "Not Sliced",
+        "slicer_available": slicer.is_available(),
+        "estimated_time_minutes": 0.0,
+        "filament_used_grams": 0.0,
+        "surface_pattern": "none",
+        "step_size_bytes": sc_res.step_path.stat().st_size if (sc_res.step_path and sc_res.step_path.exists()) else 0,
+        "stl_size_bytes": sc_res.stl_path.stat().st_size if sc_res.stl_path.exists() else 0,
+    }
+    return {
+        "plan": None,
+        "sculta_script": script,
+        "stl_path": sc_res.stl_path,
+        "step_path": sc_res.step_path,
+        "preview_png": preview_png,
+        "stage1": stage1,
+        "telemetry": telemetry,
+        "raw_json": None,
+    }
+
+
 def _promote_staged_candidate(candidate: Dict[str, Any]) -> Dict[str, Any]:
     """Publishes a verified (or user-approved) staged candidate into the live viewport session."""
     cad_dir = SESSION_DIR / "cad"
@@ -977,14 +1128,31 @@ def _promote_staged_candidate(candidate: Dict[str, Any]) -> Dict[str, Any]:
         dst_step = cad_dir / src_step.name
         shutil.copy2(src_step, dst_step)
 
-    state.assembly_plan = candidate["plan"]
+    state.assembly_plan = candidate.get("plan")
+    state.sculta_script = candidate.get("sculta_script")
     state.stl_path = dst_stl
     state.step_path = dst_step
     state.sliced_3mf_path = None  # Geometry changed -> invalidate previous slice
     state.telemetry = candidate["telemetry"]
     state.pending_candidate = None
     state.imported_model_info = None
-    _save_active_plan()
+    if state.sculta_script:
+        try:
+            ACTIVE_SCULTA_FILE.write_text(state.sculta_script, encoding="utf-8")
+        except Exception:
+            pass
+        if ACTIVE_PLAN_FILE.exists():
+            try:
+                ACTIVE_PLAN_FILE.unlink()
+            except OSError:
+                pass
+    else:
+        _save_active_plan()
+        if ACTIVE_SCULTA_FILE.exists():
+            try:
+                ACTIVE_SCULTA_FILE.unlink()
+            except OSError:
+                pass
     return state.telemetry
 
 
@@ -1079,11 +1247,22 @@ def chat_stream(req: ChatRequest):
                 full_response = ev.get("response", "")
                 total_duration_sec += float(ev.get("duration_seconds", 0.0) or 0.0)
 
-        prose, cad_dict, raw_json = _extract_cad_block(full_response)
+        prose, sculta_code = _extract_sculta_block(full_response)
+        cad_dict: Optional[Dict[str, Any]] = None
+        raw_json: Optional[str] = None
+        candidate_kind: Optional[str] = None
+
+        if sculta_code is not None:
+            candidate_kind = "sculta"
+        else:
+            prose, cad_dict, raw_json = _extract_cad_block(full_response)
+            if cad_dict is not None:
+                candidate_kind = "cad-json"
+
         updated_cad = False
         verified_ok: Optional[bool] = None
 
-        if cad_dict is not None:
+        if candidate_kind is not None:
             max_attempts = MAX_VERIFY_RETRIES + 1
             last_candidate: Optional[Dict[str, Any]] = None
             last_issues: List[str] = []
@@ -1095,20 +1274,28 @@ def chat_stream(req: ChatRequest):
                     return
 
                 attempt_num = attempt + 1
+                engine_label = "Sculta-Pipe (Rust)" if candidate_kind == "sculta" else "OpenCASCADE CAD"
                 yield sse({
                     "type": "status",
-                    "message": f"Compiling candidate CAD (Attempt {attempt_num}/{max_attempts})...",
+                    "message": f"Compiling {engine_label} (Attempt {attempt_num}/{max_attempts})...",
                 })
 
                 # Stage 1: Staged compile + deterministic topology/connectivity audit + 4-view render
                 try:
-                    candidate = _compile_candidate_to_staging(cad_dict, raw_json, attempt_idx=attempt_num)
+                    if candidate_kind == "sculta":
+                        candidate = _compile_sculta_candidate_to_staging(sculta_code or "", attempt_idx=attempt_num)
+                    else:
+                        candidate = _compile_candidate_to_staging(cad_dict or {}, raw_json, attempt_idx=attempt_num)
                 except Exception as compile_err:
                     import traceback
                     traceback.print_exc()
-                    err_msg = f"CAD compilation failed: {compile_err}"
+                    err_msg = f"{engine_label} compilation failed: {compile_err}"
                     last_issues = [err_msg]
-                    last_fix_instructions = "Fix the JSON schema or OpenCASCADE geometry error so the plan compiles cleanly."
+                    last_fix_instructions = (
+                        "Fix the Sculta-Pipe syntax, selector, or assert contract error so the script evaluates cleanly."
+                        if candidate_kind == "sculta"
+                        else "Fix the JSON schema or OpenCASCADE geometry error so the plan compiles cleanly."
+                    )
                     if attempt < MAX_VERIFY_RETRIES:
                         yield sse({
                             "type": "verification_result",
@@ -1129,6 +1316,7 @@ def chat_stream(req: ChatRequest):
                             MAX_VERIFY_RETRIES,
                             Stage1Result(passed=False, issues=[err_msg]),
                             Stage2Result(passed=False, issues=[], fix_instructions=last_fix_instructions),
+                            format_kind=candidate_kind,
                         )
                         repair_response = ""
                         for rev in agy_bridge.stream_turn(prompt=repair_prompt, model=vlm_client.model):
@@ -1144,16 +1332,30 @@ def chat_stream(req: ChatRequest):
                             elif retype == "result":
                                 repair_response = rev.get("response", "")
                                 total_duration_sec += float(rev.get("duration_seconds", 0.0) or 0.0)
-                        rep_prose, rep_dict, rep_raw = _extract_cad_block(repair_response)
-                        if rep_dict is None:
-                            yield sse({"type": "compile_error", "message": err_msg, "cad_json": raw_json})
-                            break
-                        if rep_prose:
-                            prose = rep_prose
-                        cad_dict, raw_json = rep_dict, rep_raw
+                        if candidate_kind == "sculta":
+                            rep_prose, rep_code = _extract_sculta_block(repair_response)
+                            if rep_code is None:
+                                yield sse({"type": "compile_error", "message": err_msg, "sculta_code": sculta_code})
+                                break
+                            if rep_prose:
+                                prose = rep_prose
+                            sculta_code = rep_code
+                        else:
+                            rep_prose, rep_dict, rep_raw = _extract_cad_block(repair_response)
+                            if rep_dict is None:
+                                yield sse({"type": "compile_error", "message": err_msg, "cad_json": raw_json})
+                                break
+                            if rep_prose:
+                                prose = rep_prose
+                            cad_dict, raw_json = rep_dict, rep_raw
                         continue
                     else:
-                        yield sse({"type": "compile_error", "message": err_msg, "cad_json": raw_json})
+                        yield sse({
+                            "type": "compile_error",
+                            "message": err_msg,
+                            "cad_json": raw_json,
+                            "sculta_code": sculta_code,
+                        })
                         break
 
                 last_candidate = candidate
@@ -1200,6 +1402,8 @@ def chat_stream(req: ChatRequest):
                         "warnings": stage1.warnings,
                         "stage2_skipped": stage2.skipped,
                         "stage2_duration": stage2.duration_seconds,
+                        "engine": candidate_kind,
+                        "sculta_elapsed_ms": telemetry.get("sculta_elapsed_ms"),
                         "preview_url": "/api/verify-preview.png",
                     })
                     yield sse({
@@ -1209,6 +1413,7 @@ def chat_stream(req: ChatRequest):
                         "has_sliced_3mf": False,
                         "has_step": bool(state.step_path and state.step_path.exists()),
                         "cad_json": raw_json,
+                        "sculta_code": sculta_code,
                     })
                     break
 
@@ -1235,6 +1440,7 @@ def chat_stream(req: ChatRequest):
                         MAX_VERIFY_RETRIES,
                         stage1,
                         stage2,
+                        format_kind=candidate_kind,
                     )
                     repair_response = ""
                     for rev in agy_bridge.stream_turn(prompt=repair_prompt, model=vlm_client.model):
@@ -1251,22 +1457,40 @@ def chat_stream(req: ChatRequest):
                             repair_response = rev.get("response", "")
                             total_duration_sec += float(rev.get("duration_seconds", 0.0) or 0.0)
 
-                    rep_prose, rep_dict, rep_raw = _extract_cad_block(repair_response)
-                    if rep_dict is None:
-                        verified_ok = False
-                        yield sse({
-                            "type": "verification_failed",
-                            "attempts": attempt_num,
-                            "issues": all_issues + ["Auto-repair response did not contain a valid cad-json block."],
-                            "fix_instructions": last_fix_instructions,
-                            "preview_url": "/api/verify-preview.png",
-                            "cad_json": raw_json,
-                            "can_force_apply": last_candidate is not None,
-                        })
-                        break
-                    if rep_prose:
-                        prose = rep_prose
-                    cad_dict, raw_json = rep_dict, rep_raw
+                    if candidate_kind == "sculta":
+                        rep_prose, rep_code = _extract_sculta_block(repair_response)
+                        if rep_code is None:
+                            verified_ok = False
+                            yield sse({
+                                "type": "verification_failed",
+                                "attempts": attempt_num,
+                                "issues": all_issues + ["Auto-repair response did not contain a valid ```sculta block."],
+                                "fix_instructions": last_fix_instructions,
+                                "preview_url": "/api/verify-preview.png",
+                                "sculta_code": sculta_code,
+                                "can_force_apply": last_candidate is not None,
+                            })
+                            break
+                        if rep_prose:
+                            prose = rep_prose
+                        sculta_code = rep_code
+                    else:
+                        rep_prose, rep_dict, rep_raw = _extract_cad_block(repair_response)
+                        if rep_dict is None:
+                            verified_ok = False
+                            yield sse({
+                                "type": "verification_failed",
+                                "attempts": attempt_num,
+                                "issues": all_issues + ["Auto-repair response did not contain a valid cad-json block."],
+                                "fix_instructions": last_fix_instructions,
+                                "preview_url": "/api/verify-preview.png",
+                                "cad_json": raw_json,
+                                "can_force_apply": last_candidate is not None,
+                            })
+                            break
+                        if rep_prose:
+                            prose = rep_prose
+                        cad_dict, raw_json = rep_dict, rep_raw
                 else:
                     verified_ok = False
                     yield sse({
@@ -1276,6 +1500,7 @@ def chat_stream(req: ChatRequest):
                         "fix_instructions": last_fix_instructions,
                         "preview_url": "/api/verify-preview.png",
                         "cad_json": raw_json,
+                        "sculta_code": sculta_code,
                         "can_force_apply": last_candidate is not None,
                     })
 
@@ -1297,6 +1522,7 @@ def chat_stream(req: ChatRequest):
             "updated_cad": updated_cad,
             "verified": verified_ok,
             "cad_json": raw_json,
+            "sculta_code": sculta_code,
         })
 
     return StreamingResponse(
@@ -1324,6 +1550,9 @@ async def get_session_state():
         "part_name": state.telemetry.get("part_name") if has_stl else None,
         "slicer_available": slicer_available,
         "slicer_bin": slicer.slicer_bin if slicer_available else None,
+        "sculta_available": ScultaEngine.is_available(),
+        "sculta_version": ScultaEngine.get_version(),
+        "has_sculta_script": bool(state.sculta_script),
         "conversation_id": agy_bridge.conversation_id,
         "telemetry": state.telemetry if has_stl else {},
         "print_settings": state.print_settings.model_dump(),

@@ -52,6 +52,9 @@ def main():
     # Command: setup-slicer
     subparsers.add_parser("setup-slicer", help="Automatically install and configure OrcaSlicer AppImage for Linux")
 
+    # Command: setup-sculta
+    subparsers.add_parser("setup-sculta", help="Download and install the external Sculta Rust CAD CLI binary (~/.local/bin/sculta)")
+
     args = parser.parse_args()
 
     if args.command == "run":
@@ -142,6 +145,15 @@ def main():
         urllib.request.urlretrieve(url, target_bin)
         target_bin.chmod(0o755)
         print("✅ OrcaSlicer successfully installed and configured!")
+
+    elif args.command == "setup-sculta":
+        from vlm_pipeline.engine.sculta_engine import ScultaEngine
+        if ScultaEngine.is_available():
+            print(f"✅ Sculta is already installed at: {ScultaEngine.find_binary()} ({ScultaEngine.get_version()})")
+            sys.exit(0)
+        print("📥 Downloading official Sculta static binary into ~/.local/bin/sculta ...")
+        installed = ScultaEngine.install_binary()
+        print(f"✅ Installed {ScultaEngine.get_version() or 'sculta'} at: {installed}")
 
 
 if __name__ == "__main__":

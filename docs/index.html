@@ -732,6 +732,7 @@
                 <div class="nav-title">Architecture</div>
                 <ul class="nav-list">
                     <li class="nav-item"><a href="#architecture">Pipeline Architecture <span class="nav-badge">Core</span></a></li>
+                    <li class="nav-item"><a href="#sculta-engine">Sculta-Pipe (Rust) <span class="nav-badge">~5ms</span></a></li>
                     <li class="nav-item"><a href="#verifier">2-Stage CAD Verifier <span class="nav-badge">Auto-Fix</span></a></li>
                     <li class="nav-item"><a href="#import-3d">STL / STEP &amp; GitHub Import <span class="nav-badge">4-View</span></a></li>
                     <li class="nav-item"><a href="#generative-engine">Generative CAD & Voronoi <span class="nav-badge">Loft/SDF</span></a></li>
@@ -885,7 +886,10 @@ cd vlm-3dprint-pipeline
 pip install -e .
 
 # 3. Setup OrcaSlicer headless CLI engine (one-click installer)
-vlm-print setup-slicer</code></pre>
+vlm-print setup-slicer
+
+# 4. Optional: install Sculta pure-Rust CAD CLI (~6.7 MB static binary)
+vlm-print setup-sculta</code></pre>
                 </div>
 
                 <div class="callout tip">
@@ -933,8 +937,8 @@ vlm-print setup-slicer</code></pre>
                     <div class="flow-step">
                         <div class="flow-step-num">3</div>
                         <div class="flow-step-text">
-                            <strong>OpenCASCADE B-Rep Solid Compilation</strong>
-                            <span><code>build123d</code> and <code>bd_warehouse</code> compile exact solids, export STEP geometries, and tessellate 2-manifold STL meshes.</span>
+                            <strong>Dual CAD Compilation (OpenCASCADE B-Rep + Sculta-Pipe Rust)</strong>
+                            <span><code>build123d</code> / OpenCASCADE compiles exact analytical NURBS B-Rep STEP solids, while the optional external <code>sculta</code> Rust CLI compiles watertight pipe-syntax CSG &amp; direct <code>.STL</code> boolean edits in milliseconds.</span>
                         </div>
                     </div>
                     <div class="flow-step">
@@ -1197,6 +1201,66 @@ vlm-print status</code></pre>
                 </div>
             </section>
 
+            <!-- SECTION: Sculta-Pipe Rust CAD Engine -->
+            <section id="sculta-engine">
+                <h2 class="section-title">Sculta-Pipe (Rust) Fast CAD &amp; Direct STL Boolean Engine</h2>
+                <p>
+                    In addition to OpenCASCADE / <code>build123d</code>, Bambu VLM Studio supports an optional 4th chat mode — <strong>⚡ Sculta-Pipe (Rust)</strong> — powered by the external <a href="https://github.com/wrong-nebula/sculta" target="_blank" style="color: var(--accent-green); font-weight: 600;"><code>sculta</code></a> pure-Rust CLI binary (installed via <code>vlm-print setup-sculta</code> into <code>~/.local/bin/sculta</code>).
+                </p>
+
+                <div class="grid-2">
+                    <div class="card">
+                        <div class="card-icon">⚡</div>
+                        <div class="card-title">Millisecond Watertight Compile + Quad Render</div>
+                        <p class="card-desc">Evaluates pipe-syntax CSG scripts with inline <code>assert grounded(part, 0)</code> and <code>assert connected(part)</code> contracts, exporting <code>.stl</code>, <code>.step</code>, and a 2x-AA <code>F / R / T / ISO</code> verification render in ~4–15 ms kernel time (~28 ms wall) before passing Stage 1 &amp; Stage 2 verification.</p>
+                    </div>
+                    <div class="card">
+                        <div class="card-icon">🔧</div>
+                        <div class="card-title">Direct .STL Boolean Modification</div>
+                        <p class="card-desc">Imported <code>.STL</code> parts (local or from GitHub) can be repaired and modified directly with <code>load("part.stl", yup=false) | repair() | add(...) | cut(...) | align_z0(0)</code> (~3.7 ms kernel / 8 ms wall), avoiding fragile full-mesh reconstruction.</p>
+                    </div>
+                </div>
+
+                <div class="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Property</th>
+                                <th>OpenCASCADE / <code>build123d</code></th>
+                                <th>Sculta-Pipe (Rust CLI)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>Geometry Representation</strong></td>
+                                <td>Exact analytical NURBS B-Rep (true circles/cylinders in <code>.STEP</code>)</td>
+                                <td>Manifold polyhedral mesh (faceted <code>.STEP</code> export)</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Compile + 4-View Latency</strong></td>
+                                <td>~1–3 s</td>
+                                <td>~4–15 ms kernel (~28 ms wall)</td>
+                            </tr>
+                            <tr>
+                                <td><strong>Direct <code>.STL</code> Booleans</strong></td>
+                                <td>No (B-Rep rebuild required)</td>
+                                <td>Yes via <code>load() | repair() | add() / cut()</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Known Hard Limits</strong></td>
+                                <td>Slower boolean / organic mesh ops</td>
+                                <td>Max <strong>200,000 triangles</strong> for <code>load()</code> / <code>convert</code>; dense Voronoi/sculpted STLs automatically fall back to our pure-NumPy verifier</td>
+                            </tr>
+                            <tr>
+                                <td><strong>License Boundary</strong></td>
+                                <td>MIT / LGPL Python deps</td>
+                                <td>External <code>GPL-3.0-or-later</code> binary invoked strictly via subprocess (zero GPL source vendored; this repo remains MIT)</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
             <!-- SECTION: 2-Stage CAD Verifier -->
             <section id="verifier">
                 <h2 class="section-title">Mandatory 2-Stage CAD Verifier &amp; Auto-Repair</h2>
@@ -1275,6 +1339,10 @@ vlm-print status</code></pre>
                             <tr>
                                 <td><code>vlm-print setup-slicer</code></td>
                                 <td>Downloads and configures the official OrcaSlicer headless AppImage in <code>~/.local/bin/</code>.</td>
+                            </tr>
+                            <tr>
+                                <td><code>vlm-print setup-sculta</code></td>
+                                <td>Installs the optional external <code>sculta</code> pure-Rust static binary into <code>~/.local/bin/sculta</code> for millisecond Sculta-Pipe CAD &amp; direct <code>.STL</code> booleans.</td>
                             </tr>
                             <tr>
                                 <td><code>vlm-print run &lt;image&gt; [--guidance "..."]</code></td>

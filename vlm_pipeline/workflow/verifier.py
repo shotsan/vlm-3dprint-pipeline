@@ -403,9 +403,9 @@ class CADVerifier:
             f"Use your read_file tool ONLY to visually inspect the 4-view shaded CAD render at: {preview_png.resolve()}"
             f"{ref_note}\n"
             "Do NOT run shell commands, do NOT edit any files, and do NOT browse the repo.\n\n"
-            "The 4-view PNG shows: (1) Isometric Front, (2) Isometric Back, (3) Side Profile XZ with dashed green Z=0 build plate line, "
-            "(4) Front Profile YZ with dashed green Z=0 build plate line. "
-            "Any disconnected floating shell above Z=0 is colored BRIGHT RED; grounded geometry is colored CYAN.\n\n"
+            "The 4-view PNG shows 4 orthographic/isometric views of the candidate 3D model "
+            "(either Isometric Front/Back + Side/Front with dashed green Z=0 line and bright red floating shells, "
+            "or a studio quad view labeled F / R / T / ISO).\n\n"
             f"[User Request]: {user_request}\n\n"
             f"[Stage 1 Geometric Audit]:\n{stage1.to_summary_text()}\n\n"
             "CHECK STRICTLY FOR:\n"
@@ -560,11 +560,28 @@ class CADVerifier:
         max_retries: int,
         stage1: Stage1Result,
         stage2: Stage2Result,
+        format_kind: str = "cad-json",
     ) -> str:
         """Builds a surgical, zero-hardcoding auto-repair prompt for the CAD generator."""
         all_issues = list(stage1.issues) + list(stage2.issues)
         issue_lines = "\n".join(f"- {iss}" for iss in all_issues) if all_issues else "- Geometry verification failed."
         fix_block = f"\n[Visual Verifier Fix Instructions]:\n{stage2.fix_instructions}\n" if stage2.fix_instructions else ""
+
+        if format_kind == "sculta":
+            return (
+                f"IMPORTANT: DO NOT USE ANY TOOLS, BASH COMMANDS, OR FILE OPERATIONS. REPLY DIRECTLY IN CHAT.\n\n"
+                f"[VERIFIER REJECTED CANDIDATE SCULTA-PIPE CAD — AUTO-REPAIR RETRY {attempt}/{max_retries}]\n"
+                f"Your previous Sculta-Pipe script failed automated verification before rendering to the user's viewport.\n\n"
+                f"[Original User Request]: {user_request}\n\n"
+                f"[Verified Defects Found]:\n{issue_lines}\n"
+                f"{fix_block}\n"
+                f"[Stage 1 Telemetry]:\n{stage1.to_summary_text()}\n\n"
+                "Fix EVERY defect above cleanly:\n"
+                "- Ensure ONE single physically connected watertight solid grounded at Z=0 (`| align_z0(0)` + `assert grounded(part, 0)` + `assert connected(part)`).\n"
+                "- Remove any spurious/unrequested/floating objects or syntax/selector errors.\n"
+                "- Keep wall thicknesses >= 1.2 mm and dimensions within 256x256x256 mm (`units(\"mm\")`).\n"
+                "Write a 1-sentence summary of the fix AND emit the complete corrected script inside ONE fenced ```sculta block."
+            )
 
         return (
             f"IMPORTANT: DO NOT USE ANY TOOLS, BASH COMMANDS, OR FILE OPERATIONS. REPLY DIRECTLY IN CHAT.\n\n"

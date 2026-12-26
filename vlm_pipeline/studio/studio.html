@@ -1282,6 +1282,9 @@
                     <button class="mode-pill" id="modeHybrid" onclick="setCadMode('hybrid')" title="Organic sculpture anchored to precision bed-adhesion plinth">
                         💎 Stylized / Hybrid
                     </button>
+                    <button class="mode-pill" id="modeSculta" onclick="setCadMode('sculta')" title="Pure-Rust Sculta-Pipe CAD engine: ~5ms watertight CSG, assert contracts & direct STL boolean edits">
+                        ⚡ Sculta-Pipe (Rust)
+                    </button>
                 </div>
 
                 <div class="input-pill-container">
@@ -2891,6 +2894,7 @@
             if (mode === "generative") document.getElementById("modeGenerative").classList.add("active");
             else if (mode === "assembly") document.getElementById("modeAssembly").classList.add("active");
             else if (mode === "hybrid") document.getElementById("modeHybrid").classList.add("active");
+            else if (mode === "sculta") document.getElementById("modeSculta").classList.add("active");
         }
 
         function escapeHtml(str) {
@@ -2939,23 +2943,25 @@
         }
 
         function renderStreamingText(rawText) {
-            // Hide fenced ```cad-json or ```json blocks while streaming so raw coordinates don't flood the chat
+            // Hide fenced ```cad-json, ```json, or ```sculta blocks while streaming so raw code doesn't flood chat
             let text = rawText || "";
             let writingCadChars = 0;
+            let writingKind = "CAD geometry";
 
-            // Remove completed cad-json / json code blocks
-            text = text.replace(/```(?:cad-json|json)\s*[\s\S]*?```/gi, "");
+            // Remove completed cad-json / json / sculta code blocks
+            text = text.replace(/```(?:cad-json|json|sculta-pipe|sculta)\s*[\s\S]*?```/gi, "");
 
-            // Check if an unclosed cad-json / json fence is actively streaming
-            const openFence = text.match(/```(?:cad-json|json)\b[\s\S]*$/i);
+            // Check if an unclosed cad-json / json / sculta fence is actively streaming
+            const openFence = text.match(/```(cad-json|json|sculta-pipe|sculta)\b[\s\S]*$/i);
             if (openFence) {
                 writingCadChars = openFence[0].length;
+                writingKind = openFence[1].toLowerCase().startsWith("sculta") ? "Sculta-Pipe script" : "CAD geometry";
                 text = text.slice(0, openFence.index);
             }
 
             let html = renderMarkdown(text.trim());
             if (writingCadChars > 0) {
-                html += `<div class="cad-writing-pill"><span class="pulse-dot" style="background:#38bdf8; box-shadow:0 0 8px #38bdf8;"></span>Writing CAD geometry (${writingCadChars} chars)...</div>`;
+                html += `<div class="cad-writing-pill"><span class="pulse-dot" style="background:#38bdf8; box-shadow:0 0 8px #38bdf8;"></span>Writing ${writingKind} (${writingCadChars} chars)...</div>`;
             }
             return html;
         }
@@ -3003,6 +3009,14 @@
             const details = document.createElement("details");
             details.className = "cad-details";
             details.innerHTML = `<summary>Inspect CAD JSON (${formatted.length} chars)</summary><pre>${escapeHtml(formatted)}</pre>`;
+            containerEl.appendChild(details);
+        }
+
+        function attachScultaCodeDetails(containerEl, scultaStr) {
+            if (!scultaStr) return;
+            const details = document.createElement("details");
+            details.className = "cad-details";
+            details.innerHTML = `<summary>Inspect Sculta-Pipe Script (${scultaStr.length} chars)</summary><pre>${escapeHtml(scultaStr)}</pre>`;
             containerEl.appendChild(details);
         }
 
@@ -3089,6 +3103,7 @@
 
             let rawStreamText = "";
             let latestCadJson = null;
+            let latestScultaCode = null;
             let didUpdateCad = false;
             let finishedNormally = false;
 
@@ -3141,9 +3156,12 @@
                             const card = document.createElement("div");
                             if (ev.passed) {
                                 card.className = "verify-card pass";
+                                const msTag = (ev.engine === "sculta" && ev.sculta_elapsed_ms)
+                                    ? ` • Sculta Rust ${ev.sculta_elapsed_ms} ms`
+                                    : "";
                                 const attLabel = ev.attempt > 1
-                                    ? `Passed Stage 1 + Stage 2 after ${ev.attempt} attempts`
-                                    : "Passed Stage 1 (Topology) + Stage 2 (4-View Visual)";
+                                    ? `Passed Stage 1 + Stage 2 after ${ev.attempt} attempts${msTag}`
+                                    : `Passed Stage 1 (Topology) + Stage 2 (4-View Visual)${msTag}`;
                                 const previewHtml = ev.preview_url
                                     ? `<details class="cad-details" style="margin-top:6px;"><summary>View 4-View Verification Sheet</summary><img class="verify-preview-img" src="${ev.preview_url}?t=${Date.now()}" alt="4-View CAD Verification Sheet"></details>`
                                     : "";
@@ -3157,6 +3175,7 @@
                             scrollChatIfNearBottom();
                         } else if (ev.type === "verification_failed") {
                             latestCadJson = ev.cad_json || latestCadJson;
+                            latestScultaCode = ev.sculta_code || latestScultaCode;
                             const card = document.createElement("div");
                             card.className = "verify-card fail";
                             const issList = (ev.issues || []).map(i => `<li>${escapeHtml(i)}</li>`).join("");
@@ -3174,6 +3193,7 @@
                         } else if (ev.type === "cad_updated") {
                             didUpdateCad = true;
                             latestCadJson = ev.cad_json || latestCadJson;
+                            latestScultaCode = ev.sculta_code || latestScultaCode;
                             applyTelemetryToHUD(
                                 ev.telemetry,
                                 ev.telemetry ? ev.telemetry.slicer_available : slicerAvailable,
@@ -3191,6 +3211,7 @@
                             scrollChatIfNearBottom();
                         } else if (ev.type === "compile_error") {
                             latestCadJson = ev.cad_json || latestCadJson;
+                            latestScultaCode = ev.sculta_code || latestScultaCode;
                             const alertDiv = document.createElement("div");
                             alertDiv.className = "stream-alert";
                             alertDiv.innerText = `⚠️ ${ev.message}`;
@@ -3229,6 +3250,10 @@
                             const jsonToShow = ev.cad_json || latestCadJson;
                             if (jsonToShow) {
                                 attachCadJsonDetails(ui.footerEl, jsonToShow);
+                            }
+                            const scultaToShow = ev.sculta_code || latestScultaCode;
+                            if (scultaToShow) {
+                                attachScultaCodeDetails(ui.footerEl, scultaToShow);
                             }
                             scrollChatIfNearBottom();
                         }

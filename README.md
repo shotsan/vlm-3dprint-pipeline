@@ -1,6 +1,6 @@
 # VLM-to-Bambu 3D Printing Pipeline
 
-Autonomous, interactive multimodal CAD-to-manufacturing workstation and pipeline connecting Vision-Language Models and local terminal AI agents (**Google Antigravity**, **Claude Code**, Gemini, Claude, OpenAI) directly to **OpenCASCADE B-Rep solid modeling**, **2-stage automated CAD verification**, **procedural Voronoi/TPMS surface modifiers**, **headless OrcaSlicer**, and **Bambu Lab 3D printers** (P2S, P1S, X1C, A1, A1 Mini).
+Autonomous, interactive multimodal CAD-to-manufacturing workstation and pipeline connecting Vision-Language Models and local terminal AI agents (**Google Antigravity**, **Claude Code**, Gemini, Claude, OpenAI) directly to **OpenCASCADE B-Rep solid modeling**, optional **Sculta-Pipe pure-Rust CAD (`vlm-print setup-sculta`)**, **2-stage automated CAD verification**, **procedural Voronoi/TPMS surface modifiers**, **headless OrcaSlicer**, and **Bambu Lab 3D printers** (P2S, P1S, X1C, A1, A1 Mini).
 
 📖 **Documentation Site**: [https://shotsan.github.io/vlm-3dprint-pipeline](https://shotsan.github.io/vlm-3dprint-pipeline)  
 📄 **License**: [MIT License](LICENSE)
@@ -51,8 +51,7 @@ Configure official flattened Bambu profiles (P2S, P1S, X1C, A1, A1 Mini), nozzle
 ```text
 [Text Prompt / Reference Image / Imported .STL or .STEP or GitHub URL]
       -> [Interactive Streaming Agent (Antigravity `agy` / Claude CLI / VLM API)]
-      -> [Pydantic Physical Contract Validator (AssemblyPlan / GenerativeCADPlan)]
-      -> [Staged OpenCASCADE B-Rep Compiler (build123d + bd_warehouse) -> .STEP / .STL]
+      -> [CAD Compiler: OpenCASCADE B-Rep (`build123d`) OR Sculta-Pipe Pure-Rust Engine (`sculta`)]
       -> [Optional SDF Surface Modifier (Voronoi / Gyroid / Schwarz-P / Diamond)]
       -> [Mandatory 2-Stage Verifier (Stage 1 Topology + Stage 2 4-View Visual VLM)]
             └─ fails -> Auto-Repair Loop (up to 2 retries, cancellable)
@@ -63,10 +62,11 @@ Configure official flattened Bambu profiles (P2S, P1S, X1C, A1, A1 Mini), nozzle
 
 ## Core Capabilities
 
-1. **Interactive Streaming Chat (`POST /api/chat/stream`, `POST /api/chat/cancel`)**: Live SSE token streaming with Google Antigravity (`agy --output-format stream-json --resume`), persistent multi-turn conversation memory, non-blocking 3D viewport interaction, collapsible CAD JSON inspector, and immediate cancellation.
-2. **Dual CAD Engines (`GenerativeCADPlan` & `AssemblyPlan`)**:
-   - **Freeform Generative CAD**: Explicit 3D multi-station `LOFT` (with explicit `origin`, `normal`, `x_dir`, `ruled`, `mirror_y`), `REVOLVE` (profile-origin anchored), `SWEEP`, `EXTRUDE`, and `PLANE_CUT` (`XY`/`XZ`/`YZ`), plus procedural `surface_modifier` skins (`voronoi`, `gyroid`, `schwarz_p`, `diamond`).
-   - **Precision Mechanical Catalog (130+ standards)**: ISO/DIN fasteners, Ruthex heat-set inserts, ISO 15 & linear bearings, OpenBuilds V-Slot mounts, involute/helical/planetary gears, GT2 pulleys, NEMA 08–34 & servo mounts, enclosures, compliant mechanisms, and DFM aids.
+1. **Interactive Streaming Chat (`POST /api/chat/stream`, `POST /api/chat/cancel`)**: Live SSE token streaming with Google Antigravity (`agy --output-format stream-json --resume`), persistent multi-turn conversation memory, non-blocking 3D viewport interaction, collapsible CAD JSON / Sculta-Pipe script inspector, and immediate cancellation.
+2. **Three Complementary CAD Engines**:
+   - **⚡ Sculta-Pipe Pure-Rust Engine (Optional external CLI, `vlm-print setup-sculta`)**: Invokes [`wrong-nebula/sculta`](https://github.com/wrong-nebula/sculta) externally via CLI (preserving this repo's MIT license cleanly). Compiles concise pipe scripts (`box | bevel | cut | align_z0(0)`) with inline `assert grounded()` / `assert connected()` contracts to watertight `.STL`, `.STEP`, and 1024px 4-view renders in **~4–10 ms**, and supports **direct boolean modification of imported `.STL` files** via `load("file.stl", yup=false) | repair() | cut(...) | add(...)` (note: Sculta enforces a 200k-face import budget and uses a double-precision polyhedral kernel rather than analytic NURBS).
+   - **🌿 Freeform Generative CAD (`GenerativeCADPlan`)**: Explicit 3D multi-station OpenCASCADE `LOFT` (with explicit `origin`, `normal`, `x_dir`, `ruled`, `mirror_y`), `REVOLVE` (profile-origin anchored), `SWEEP`, `EXTRUDE`, and `PLANE_CUT` (`XY`/`XZ`/`YZ`), plus procedural `surface_modifier` skins (`voronoi`, `gyroid`, `schwarz_p`, `diamond`).
+   - **⚙️ Precision Mechanical Catalog (`AssemblyPlan`, 130+ standards)**: ISO/DIN fasteners, Ruthex heat-set inserts, ISO 15 & linear bearings, OpenBuilds V-Slot mounts, involute/helical/planetary gears, GT2 pulleys, NEMA 08–34 & servo mounts, enclosures, compliant mechanisms, and DFM aids.
 3. **2-Stage CAD Verification & Pure-Python Topology Auditor**:
    - Pure NumPy/SciPy binary & ASCII STL auditor (`FallbackMeshEngine.audit_stl`) verifying exact edge-pairing watertightness, connected shell count, mid-air suspended shells (`min_z > 0.5 mm`), and overhang faces.
    - Staged compilation with per-feature `feature_id` floating/severing attribution + 4-view shaded visual critique (`CADVerifier`), auto-repairing up to 2 times before publishing to the viewport (with explicit `POST /api/verify/force-apply` user override if retries exhaust).
@@ -85,10 +85,13 @@ cd vlm-3dprint-pipeline
 pip install -e .
 ```
 
-### Slicer Setup
+### Slicer & Optional Sculta Setup
 ```bash
 # Automatically install & configure OrcaSlicer headless engine (~/.local/bin/orca-slicer)
 vlm-print setup-slicer
+
+# Optional: install external Sculta pure-Rust CAD CLI (~/.local/bin/sculta) for ⚡ Sculta-Pipe mode
+vlm-print setup-sculta
 ```
 
 ### Launch the Interactive Web Studio
@@ -117,6 +120,9 @@ vlm-print studio --port 8000
 
 # Install & verify headless OrcaSlicer
 vlm-print setup-slicer
+
+# Install & verify external Sculta Rust CAD CLI (~/.local/bin/sculta)
+vlm-print setup-sculta
 
 # List verified mechanical catalog components and parameter bounds
 vlm-print catalog
