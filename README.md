@@ -68,11 +68,13 @@ Configure official flattened Bambu profiles (P2S, P1S, X1C, A1, A1 Mini), nozzle
    - **🌿 Freeform Generative CAD (`GenerativeCADPlan`)**: Explicit 3D multi-station OpenCASCADE `LOFT` (with explicit `origin`, `normal`, `x_dir`, `ruled`, `mirror_y`), `REVOLVE` (profile-origin anchored), `SWEEP`, `EXTRUDE`, and `PLANE_CUT` (`XY`/`XZ`/`YZ`), plus procedural `surface_modifier` skins (`voronoi`, `gyroid`, `schwarz_p`, `diamond`).
    - **⚙️ Precision Mechanical Catalog (`AssemblyPlan`, 130+ standards)**: ISO/DIN fasteners, Ruthex heat-set inserts, ISO 15 & linear bearings, OpenBuilds V-Slot mounts, involute/helical/planetary gears, GT2 pulleys, NEMA 08–34 & servo mounts, enclosures, compliant mechanisms, and DFM aids.
 3. **2-Stage CAD Verification & Pure-Python Topology Auditor**:
-   - Pure NumPy/SciPy binary & ASCII STL auditor (`FallbackMeshEngine.audit_stl`) verifying exact edge-pairing watertightness, connected shell count, mid-air suspended shells (`min_z > 0.5 mm`), and overhang faces.
-   - Staged compilation with per-feature `feature_id` floating/severing attribution + 4-view shaded visual critique (`CADVerifier`), auto-repairing up to 2 times before publishing to the viewport (with explicit `POST /api/verify/force-apply` user override if retries exhaust).
-4. **`.STL` / `.STEP` & GitHub Importer (`POST /api/upload-cad`, `POST /api/import-url`)**:
+   - Pure NumPy/SciPy binary & ASCII STL auditor (`FallbackMeshEngine.audit_stl`) verifying exact edge-pairing watertightness, connected shell count, mid-air suspended shells (`min_z > 0.5 mm`), and steep overhang surface area warnings (`>45°`).
+   - Staged compilation with per-feature `feature_id` floating/severing attribution + strict 4-view visual QA (`CADVerifier` with programmatic `visual_score >= 6/10` and `silhouette_match != "poor"` gating, plus reference-image directory access), auto-repairing up to 2 times before publishing to the viewport (with explicit `POST /api/verify/force-apply` user override if retries exhaust).
+4. **Built-in `Debug` Observability Tab & Structured Logging (`GET /api/debug/traces`, `POST /api/debug/diagnose-active`)**:
+   - Dedicated **`Chat` | `Debug`** panel in Studio with live error/warning badges, timestamped execution waterfall, **per-feature OpenCASCADE compile profiler** (timing, Δ volume, bounding boxes, `compound_fallback`/`empty_cut`/`skipped` flags), per-attempt 4-view verification renders, Stage 2 raw verdicts & prompts, exact VLM prompt/response I/O, OrcaSlicer raw output logs, JSON trace export, and persisted `output/studio_active/studio_debug.log` + `debug_traces.jsonl`.
+5. **`.STL` / `.STEP` & GitHub Importer (`POST /api/upload-cad`, `POST /api/import-url`)**:
    - Direct local upload or GitHub `/tree/` folder browser + raw URL download, automatic `.STEP` OpenCASCADE tessellation, topology audit, and auto-attached 4-view PNG snapshot + exact dimensions for Antigravity chat.
-5. **Official Flattened Bambu Profiles & Hardware Handoff**:
+6. **Official Flattened Bambu Profiles & Hardware Handoff**:
    - Official flattened profiles for **P2S, P1S, X1C, A1, and A1 Mini** (`vlm_pipeline/resources/profiles/bbl_flattened/`).
    - Real SSDP multicast LAN auto-discovery (`239.255.255.250:2021`), implicit FTPS (port 990) + MQTT TLS (port 8883) LAN printing, Bambu Cloud mode, one-click **Bambu Studio** / **OrcaSlicer** desktop handoff, and direct `.STEP` / `.gcode.3MF` export.
 

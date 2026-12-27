@@ -5,6 +5,7 @@ using battle-tested industrial fastener, bearing, gearing, and structural librar
 """
 
 import math
+import time
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 import build123d as b3d
@@ -1395,6 +1396,7 @@ class GenerativeCADBuilder:
     @classmethod
     def build_generative_plan_with_report(cls, plan):
         """Compiles a GenerativeCADPlan and returns (part, build_report) with per-feature diagnostics."""
+        plan_t0 = time.monotonic()
         part = None
         compound_parts = []
         use_compound = False
@@ -1402,6 +1404,8 @@ class GenerativeCADBuilder:
         boolean_collapse_features = []
         severing_cuts = []
         empty_cuts = []
+        skipped_features = []
+        feature_trace = []
 
         def _solid_count(shape) -> int:
             if shape is None:
@@ -1411,25 +1415,85 @@ class GenerativeCADBuilder:
             except Exception:
                 return 1
 
+        def _bbox_dict(shape) -> Optional[Dict[str, float]]:
+            try:
+                bb = shape.bounding_box()
+                return {
+                    "min_x": round(float(bb.min.X), 1),
+                    "max_x": round(float(bb.max.X), 1),
+                    "min_y": round(float(bb.min.Y), 1),
+                    "max_y": round(float(bb.max.Y), 1),
+                    "min_z": round(float(bb.min.Z), 1),
+                    "max_z": round(float(bb.max.Z), 1),
+                }
+            except Exception:
+                return None
+
         for feat in plan.features:
             mirror_passes = [False, True] if getattr(feat, "mirror_y", False) else [False]
             for is_mirrored in mirror_passes:
+                feat_t0 = time.monotonic()
                 label = f"{feat.feature_id}_mirror" if is_mirrored else feat.feature_id
+                prev_vol = float(getattr(part, "volume", 0.0) or 0.0) if part is not None else 0.0
+                status = "ok"
+                note = ""
+
                 feat_part = cls._build_single_feature(feat, part, mirror_y=is_mirrored)
                 if feat_part is None:
+                    skipped_features.append(label)
+                    feature_trace.append({
+                        "feature_id": label,
+                        "operation": feat.operation,
+                        "boolean": feat.boolean,
+                        "mirrored": is_mirrored,
+                        "profiles_count": len(getattr(feat, "profiles", []) or []),
+                        "elapsed_ms": round((time.monotonic() - feat_t0) * 1000.0, 1),
+                        "status": "skipped",
+                        "note": "Returned None (insufficient profiles/path or unsupported op).",
+                        "bbox_mm": None,
+                        "volume_before_mm3": round(prev_vol, 1),
+                        "volume_after_mm3": round(prev_vol, 1),
+                        "volume_delta_mm3": 0.0,
+                        "solids_after": _solid_count(part),
+                    })
                     continue
 
                 if feat.operation == "PLANE_CUT":
                     part = feat_part
                     compound_parts = [feat_part]
                     use_compound = False
+                    new_vol = float(getattr(part, "volume", 0.0) or 0.0)
+                    feature_trace.append({
+                        "feature_id": label,
+                        "operation": feat.operation,
+                        "boolean": feat.boolean,
+                        "mirrored": is_mirrored,
+                        "profiles_count": 0,
+                        "elapsed_ms": round((time.monotonic() - feat_t0) * 1000.0, 1),
+                        "status": "ok",
+                        "note": f"cut_plane={getattr(feat, 'cut_plane', 'XY')} offset={getattr(feat, 'cut_offset', 0.0)}",
+                        "bbox_mm": _bbox_dict(part),
+                        "volume_before_mm3": round(prev_vol, 1),
+                        "volume_after_mm3": round(new_vol, 1),
+                        "volume_delta_mm3": round(new_vol - prev_vol, 1),
+                        "solids_after": _solid_count(part),
+                    })
                     continue
 
                 try:
                     fbb = feat_part.bounding_box()
                     feature_bboxes.append((label, feat.boolean, fbb))
+                    fbb_dict = {
+                        "min_x": round(float(fbb.min.X), 1),
+                        "max_x": round(float(fbb.max.X), 1),
+                        "min_y": round(float(fbb.min.Y), 1),
+                        "max_y": round(float(fbb.max.Y), 1),
+                        "min_z": round(float(fbb.min.Z), 1),
+                        "max_z": round(float(fbb.max.Z), 1),
+                    }
                 except Exception:
                     fbb = None
+                    fbb_dict = None
 
                 if part is None or (feat.boolean == "BASE" and not is_mirrored):
                     part = feat_part
@@ -1437,15 +1501,16 @@ class GenerativeCADBuilder:
                 elif feat.boolean == "UNION" or (feat.boolean == "BASE" and is_mirrored):
                     if use_compound:
                         compound_parts.append(feat_part)
+                        status = "compound_fallback"
+                        note = "Appended to Compound (prior union fell back)."
                     else:
-                        prev_vol = getattr(part, "volume", 0.0) or 0.0
-                        add_vol = getattr(feat_part, "volume", 0.0) or 0.0
+                        add_vol = float(getattr(feat_part, "volume", 0.0) or 0.0)
                         try:
                             with b3d.BuildPart() as p:
                                 b3d.add(part)
                                 b3d.add(feat_part, mode=b3d.Mode.ADD)
                             fused = p.part
-                            new_vol = getattr(fused, "volume", 0.0) or 0.0
+                            new_vol = float(getattr(fused, "volume", 0.0) or 0.0)
                             # Guard against OpenCASCADE tangent-loft boolean collapse
                             if new_vol >= max(prev_vol, add_vol) * 0.90:
                                 part = fused
@@ -1454,27 +1519,34 @@ class GenerativeCADBuilder:
                                 use_compound = True
                                 compound_parts.append(feat_part)
                                 boolean_collapse_features.append(label)
-                        except Exception:
+                                status = "compound_fallback"
+                                note = f"Union volume collapsed ({prev_vol:.1f} + {add_vol:.1f} -> {new_vol:.1f} mm³); fell back to Compound."
+                        except Exception as exc:
                             use_compound = True
                             compound_parts.append(feat_part)
                             boolean_collapse_features.append(label)
+                            status = "compound_fallback"
+                            note = f"OpenCASCADE union exception ({exc}); fell back to Compound."
                 elif feat.boolean == "DIFFERENCE":
                     if use_compound:
                         part = b3d.Compound(children=compound_parts)
                         use_compound = False
                     prev_sols = _solid_count(part)
-                    prev_vol = getattr(part, "volume", 0.0) or 0.0
                     with b3d.BuildPart() as p:
                         b3d.add(part)
                         b3d.add(feat_part, mode=b3d.Mode.SUBTRACT)
                     part = p.part
                     compound_parts = [part]
                     new_sols = _solid_count(part)
-                    new_vol = getattr(part, "volume", 0.0) or 0.0
+                    new_vol = float(getattr(part, "volume", 0.0) or 0.0)
                     if new_sols > prev_sols:
                         severing_cuts.append((label, prev_sols, new_sols))
-                    if prev_vol > 0 and abs(prev_vol - new_vol) < 1e-3:
+                        status = "severed"
+                        note = f"Cut split solid from {prev_sols} to {new_sols} solids."
+                    elif prev_vol > 0 and abs(prev_vol - new_vol) < 1e-3:
                         empty_cuts.append(label)
+                        status = "empty_cut"
+                        note = "Cut did not intersect existing solid (0 mm³ removed)."
                 elif feat.boolean == "INTERSECT":
                     if use_compound:
                         part = b3d.Compound(children=compound_parts)
@@ -1484,6 +1556,23 @@ class GenerativeCADBuilder:
                         b3d.add(feat_part, mode=b3d.Mode.INTERSECT)
                     part = p.part
                     compound_parts = [part]
+
+                cur_vol = float(getattr(part, "volume", 0.0) or 0.0) if part is not None else 0.0
+                feature_trace.append({
+                    "feature_id": label,
+                    "operation": feat.operation,
+                    "boolean": feat.boolean,
+                    "mirrored": is_mirrored,
+                    "profiles_count": len(getattr(feat, "profiles", []) or []),
+                    "elapsed_ms": round((time.monotonic() - feat_t0) * 1000.0, 1),
+                    "status": status,
+                    "note": note,
+                    "bbox_mm": fbb_dict,
+                    "volume_before_mm3": round(prev_vol, 1),
+                    "volume_after_mm3": round(cur_vol, 1),
+                    "volume_delta_mm3": round(cur_vol - prev_vol, 1),
+                    "solids_after": _solid_count(part),
+                })
 
         final_part = b3d.Compound(children=compound_parts) if (use_compound and len(compound_parts) > 1) else part
 
@@ -1495,7 +1584,10 @@ class GenerativeCADBuilder:
             "boolean_collapse_features": boolean_collapse_features,
             "severing_cuts": [f"{lbl} ({a}->{b} solids)" for lbl, a, b in severing_cuts],
             "empty_cuts": empty_cuts,
+            "skipped_features": skipped_features,
             "used_compound_fallback": use_compound,
+            "total_compile_ms": round((time.monotonic() - plan_t0) * 1000.0, 1),
+            "feature_trace": feature_trace,
         }
         if final_part is not None:
             try:

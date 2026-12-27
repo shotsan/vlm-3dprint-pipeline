@@ -6,6 +6,8 @@ import os
 import re
 import shutil
 import tempfile
+import time
+import traceback
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
@@ -28,6 +30,7 @@ from vlm_pipeline.vision.vlm_client import VLMClient
 from vlm_pipeline.vision.agy_stream import AntigravityStreamBridge
 from vlm_pipeline.workflow.verifier import CADVerifier, Stage1Result, Stage2Result, render_stl_4view_sheet
 from vlm_pipeline.engine.sculta_engine import ScultaEngine
+from vlm_pipeline.studio.debug_trace import DebugTraceStore
 
 
 app = FastAPI(title="Bambu VLM 3D Studio")
@@ -161,6 +164,7 @@ if cad_dir.exists():
 vlm_client = VLMClient()
 agy_bridge = AntigravityStreamBridge(state_file=SESSION_DIR / "agy_conversation_id.txt")
 cad_verifier = CADVerifier()
+debug_store = DebugTraceStore(SESSION_DIR)
 slicer = HeadlessSlicer()
 bambu = BambuPrinterController(cloud_session_file=SESSION_DIR / "bambu_cloud_session.json")
 if bambu.cloud.is_authenticated:
@@ -1021,6 +1025,7 @@ def _compile_candidate_to_staging(
         "step_path": step_path,
         "preview_png": preview_png,
         "stage1": stage1,
+        "build_report": build_report,
         "telemetry": telemetry,
         "raw_json": raw_json,
     }
@@ -1108,8 +1113,59 @@ def _compile_sculta_candidate_to_staging(
         "step_path": sc_res.step_path,
         "preview_png": preview_png,
         "stage1": stage1,
+        "build_report": {
+            "engine": "sculta",
+            "sculta_elapsed_ms": round(sc_res.elapsed_ms, 2),
+            "lint_findings": sc_res.lint_findings,
+            "total_compile_ms": round(sc_res.elapsed_ms, 2),
+            "feature_trace": [],
+        },
         "telemetry": telemetry,
         "raw_json": None,
+    }
+
+
+def _serialize_stage1_for_debug(stage1: Stage1Result) -> Dict[str, Any]:
+    audit = stage1.audit
+    br = stage1.build_report or {}
+    return {
+        "passed": stage1.passed,
+        "issues": list(stage1.issues),
+        "warnings": list(stage1.warnings),
+        "bbox_mm": dict(stage1.bbox_mm or {}),
+        "triangle_count": int(getattr(stage1, "triangle_count", 0) or 0),
+        "overhang_pct": float(getattr(stage1, "overhang_pct", 0.0) or 0.0),
+        "watertight": audit.is_watertight if audit else None,
+        "non_manifold_edges": audit.non_manifold_edges if audit else None,
+        "connected_shells": audit.connected_shells if audit else None,
+        "floating_shells": audit.floating_shells if audit else None,
+        "floating_shell_bounds": list(audit.floating_shell_bounds) if audit else [],
+        "overhang_faces": audit.overhang_faces_exceeding_threshold if audit else None,
+        "volume_cm3": round(float(audit.volume_cm3), 3) if audit else None,
+        "surface_area_cm2": round(float(audit.surface_area_cm2), 3) if audit else None,
+        "used_compound_fallback": bool(br.get("used_compound_fallback", False)),
+        "boolean_collapse_features": list(br.get("boolean_collapse_features") or []),
+        "empty_cuts": list(br.get("empty_cuts") or []),
+        "severing_cuts": list(br.get("severing_cuts") or []),
+        "skipped_features": list(br.get("skipped_features") or []),
+        "total_compile_ms": br.get("total_compile_ms"),
+    }
+
+
+def _serialize_stage2_for_debug(stage2: Stage2Result) -> Dict[str, Any]:
+    return {
+        "passed": stage2.passed,
+        "skipped": stage2.skipped,
+        "cancelled": stage2.cancelled,
+        "duration_seconds": stage2.duration_seconds,
+        "provider": getattr(stage2, "provider", ""),
+        "visual_score": getattr(stage2, "visual_score", None),
+        "silhouette_match": getattr(stage2, "silhouette_match", ""),
+        "issues": list(stage2.issues),
+        "fix_instructions": stage2.fix_instructions,
+        "raw_response": stage2.raw_response,
+        "prompt_sent": getattr(stage2, "prompt_sent", ""),
+        "stderr_text": getattr(stage2, "stderr_text", ""),
     }
 
 
@@ -1207,15 +1263,47 @@ def chat_stream(req: ChatRequest):
 
     def event_generator():
         provider = (vlm_client.provider or "antigravity").lower()
+        run_id = debug_store.start_run(
+            endpoint="/api/chat/stream",
+            provider=provider,
+            model=vlm_client.model,
+            cad_mode=req.mode,
+            user_message=user_msg,
+            conversation_id=agy_bridge.conversation_id,
+            attached_image=str(state.image_path) if (state.image_path and state.image_path.exists()) else None,
+            imported_model=(state.imported_model_info or {}).get("filename"),
+        )
+        yield sse({"type": "debug_run", "run_id": run_id})
+
+        def _emit_step(stage: str, message: str, level: str = "INFO", duration_ms: Optional[float] = None, details: Optional[Dict[str, Any]] = None) -> str:
+            step = debug_store.add_step(run_id, stage, message, level=level, duration_ms=duration_ms, details=details)
+            return sse({"type": "debug_step", "run_id": run_id, "step": step})
 
         # Non-Antigravity providers fall back to standard request wrapped in SSE events
         if provider not in ("antigravity", "agy", "antigravity-cli"):
             yield sse({"type": "status", "message": f"Running {provider.upper()}..."})
+            yield _emit_step("vlm.request", f"Dispatching non-streaming turn to provider={provider}")
+            t_req = time.monotonic()
             resp = chat_iterate(req)
+            dur_ms = round((time.monotonic() - t_req) * 1000.0, 1)
             if isinstance(resp, JSONResponse):
                 body = json.loads(resp.body.decode("utf-8"))
-                yield sse({"type": "error", "message": body.get("detail") or body.get("reply") or "Failed"})
+                err_msg = body.get("detail") or body.get("reply") or "Failed"
+                yield _emit_step("vlm.error", err_msg, level="ERROR", duration_ms=dur_ms)
+                debug_store.finish_run(run_id, status="error", error=err_msg)
+                yield sse({"type": "error", "message": err_msg, "run_id": run_id})
                 return
+            debug_store.set_run_fields(run_id, raw_vlm_response=resp.get("reply", ""), vlm_duration_ms=dur_ms)
+            yield _emit_step("cad.compiled", f"Completed via {provider} ({dur_ms:.0f} ms)", duration_ms=dur_ms)
+            debug_store.finish_run(
+                run_id,
+                status="passed",
+                part_name=(resp.get("telemetry") or {}).get("part_name"),
+                engine=provider,
+                verified=None,
+                updated_cad=True,
+                telemetry=resp.get("telemetry"),
+            )
             yield sse({"type": "delta", "text": resp.get("reply", "")})
             yield sse({
                 "type": "cad_updated",
@@ -1223,29 +1311,55 @@ def chat_stream(req: ChatRequest):
                 "stl_url": "/api/model.stl",
                 "has_sliced_3mf": resp.get("has_sliced_3mf", False),
             })
-            yield sse({"type": "done", "reply": resp.get("reply", ""), "updated_cad": True})
+            yield sse({"type": "done", "reply": resp.get("reply", ""), "updated_cad": True, "run_id": run_id})
             return
 
         is_first_turn = agy_bridge.conversation_id is None
         prompt = _build_interactive_agy_prompt(user_msg, req.mode, is_first_turn=is_first_turn)
+        debug_store.set_run_fields(run_id, prompt_sent=prompt)
+        yield _emit_step(
+            "vlm.prompt",
+            f"Built {'initial' if is_first_turn else 'resumed'} prompt ({len(prompt):,} chars, mode={req.mode})",
+            details={"is_first_turn": is_first_turn, "prompt_chars": len(prompt), "mode": req.mode},
+        )
 
         full_response = ""
         total_duration_sec = 0.0
         extra_dirs = [state.image_path.parent] if (state.image_path and state.image_path.exists()) else None
+        t_vlm = time.monotonic()
 
         for ev in agy_bridge.stream_turn(prompt=prompt, model=vlm_client.model, add_dirs=extra_dirs):
             etype = ev.get("type")
-            if etype in ("init", "status", "delta"):
+            if etype == "init":
+                debug_store.set_run_fields(run_id, conversation_id=ev.get("conversation_id"))
+                yield sse(ev)
+            elif etype == "status":
+                yield _emit_step("vlm.status", ev.get("message", ""))
+                yield sse(ev)
+            elif etype == "delta":
                 yield sse(ev)
             elif etype == "cancelled":
+                yield _emit_step("vlm.cancelled", ev.get("message", "Cancelled"), level="WARN")
+                debug_store.finish_run(run_id, status="cancelled", conversation_id=agy_bridge.conversation_id)
                 yield sse(ev)
                 return
             elif etype == "error":
+                err_msg = ev.get("message", "Antigravity stream error")
+                yield _emit_step("vlm.error", err_msg, level="ERROR")
+                debug_store.finish_run(run_id, status="error", error=err_msg, conversation_id=agy_bridge.conversation_id)
                 yield sse(ev)
                 return
             elif etype == "result":
                 full_response = ev.get("response", "")
                 total_duration_sec += float(ev.get("duration_seconds", 0.0) or 0.0)
+
+        vlm_ms = round((time.monotonic() - t_vlm) * 1000.0, 1)
+        debug_store.set_run_fields(run_id, raw_vlm_response=full_response, vlm_duration_ms=vlm_ms)
+        yield _emit_step(
+            "vlm.response",
+            f"Received VLM reply ({len(full_response):,} chars in {vlm_ms / 1000.0:.1f}s)",
+            duration_ms=vlm_ms,
+        )
 
         prose, sculta_code = _extract_sculta_block(full_response)
         cad_dict: Optional[Dict[str, Any]] = None
@@ -1254,13 +1368,32 @@ def chat_stream(req: ChatRequest):
 
         if sculta_code is not None:
             candidate_kind = "sculta"
+            debug_store.set_run_fields(run_id, extracted_kind="sculta", extracted_code=sculta_code, engine="sculta")
+            yield _emit_step("parse.cad", f"Extracted ```sculta script ({len(sculta_code):,} chars)")
         else:
             prose, cad_dict, raw_json = _extract_cad_block(full_response)
             if cad_dict is not None:
                 candidate_kind = "cad-json"
+                feat_cnt = len(cad_dict.get("features") or cad_dict.get("components") or [])
+                debug_store.set_run_fields(
+                    run_id,
+                    extracted_kind="cad-json",
+                    extracted_code=raw_json or json.dumps(cad_dict, indent=2),
+                    engine="opencascade",
+                    part_name=cad_dict.get("part_name"),
+                )
+                yield _emit_step(
+                    "parse.cad",
+                    f"Extracted ```cad-json plan ({cad_dict.get('part_name', 'unnamed')}, {feat_cnt} feature(s))",
+                )
+            else:
+                debug_store.set_run_fields(run_id, extracted_kind="none")
+                yield _emit_step("parse.cad", "No CAD block in response (conversational reply only)")
 
         updated_cad = False
         verified_ok: Optional[bool] = None
+        final_telemetry: Optional[Dict[str, Any]] = None
+        final_error: Optional[str] = None
 
         if candidate_kind is not None:
             max_attempts = MAX_VERIFY_RETRIES + 1
@@ -1270,6 +1403,8 @@ def chat_stream(req: ChatRequest):
 
             for attempt in range(max_attempts):
                 if cad_verifier.is_cancelled():
+                    yield _emit_step("verify.cancelled", "Verification cancelled by user.", level="WARN")
+                    debug_store.finish_run(run_id, status="cancelled", conversation_id=agy_bridge.conversation_id)
                     yield sse({"type": "cancelled", "message": "Verification cancelled by user."})
                     return
 
@@ -1279,23 +1414,36 @@ def chat_stream(req: ChatRequest):
                     "type": "status",
                     "message": f"Compiling {engine_label} (Attempt {attempt_num}/{max_attempts})...",
                 })
+                yield _emit_step("compile.start", f"Compiling {engine_label} (Attempt {attempt_num}/{max_attempts})")
 
                 # Stage 1: Staged compile + deterministic topology/connectivity audit + 4-view render
+                t_compile = time.monotonic()
                 try:
                     if candidate_kind == "sculta":
                         candidate = _compile_sculta_candidate_to_staging(sculta_code or "", attempt_idx=attempt_num)
                     else:
                         candidate = _compile_candidate_to_staging(cad_dict or {}, raw_json, attempt_idx=attempt_num)
                 except Exception as compile_err:
-                    import traceback
-                    traceback.print_exc()
+                    compile_ms = round((time.monotonic() - t_compile) * 1000.0, 1)
+                    tb_str = traceback.format_exc()
                     err_msg = f"{engine_label} compilation failed: {compile_err}"
+                    final_error = err_msg
                     last_issues = [err_msg]
                     last_fix_instructions = (
                         "Fix the Sculta-Pipe syntax, selector, or assert contract error so the script evaluates cleanly."
                         if candidate_kind == "sculta"
                         else "Fix the JSON schema or OpenCASCADE geometry error so the plan compiles cleanly."
                     )
+                    debug_store.upsert_attempt(run_id, attempt_num, {
+                        "engine": candidate_kind,
+                        "compile_ms": compile_ms,
+                        "compile_error": err_msg,
+                        "compile_traceback": tb_str,
+                        "code": sculta_code if candidate_kind == "sculta" else raw_json,
+                        "passed": False,
+                    })
+                    yield _emit_step("compile.error", err_msg, level="ERROR", duration_ms=compile_ms)
+
                     if attempt < MAX_VERIFY_RETRIES:
                         yield sse({
                             "type": "verification_result",
@@ -1318,23 +1466,29 @@ def chat_stream(req: ChatRequest):
                             Stage2Result(passed=False, issues=[], fix_instructions=last_fix_instructions),
                             format_kind=candidate_kind,
                         )
+                        debug_store.upsert_attempt(run_id, attempt_num, {"repair_prompt": repair_prompt})
+                        yield _emit_step("repair.start", f"Auto-repair turn {attempt_num}/{MAX_VERIFY_RETRIES} after compile error", level="WARN")
                         repair_response = ""
                         for rev in agy_bridge.stream_turn(prompt=repair_prompt, model=vlm_client.model):
                             retype = rev.get("type")
                             if retype == "status":
                                 yield sse({"type": "status", "message": f"Auto-repair ({attempt_num}/{MAX_VERIFY_RETRIES}): {rev.get('message', '')}"})
                             elif retype == "cancelled":
+                                debug_store.finish_run(run_id, status="cancelled", conversation_id=agy_bridge.conversation_id)
                                 yield sse(rev)
                                 return
                             elif retype == "error":
+                                debug_store.finish_run(run_id, status="error", error=rev.get("message"), conversation_id=agy_bridge.conversation_id)
                                 yield sse(rev)
                                 return
                             elif retype == "result":
                                 repair_response = rev.get("response", "")
                                 total_duration_sec += float(rev.get("duration_seconds", 0.0) or 0.0)
+                        debug_store.upsert_attempt(run_id, attempt_num, {"repair_raw_response": repair_response})
                         if candidate_kind == "sculta":
                             rep_prose, rep_code = _extract_sculta_block(repair_response)
                             if rep_code is None:
+                                verified_ok = False
                                 yield sse({"type": "compile_error", "message": err_msg, "sculta_code": sculta_code})
                                 break
                             if rep_prose:
@@ -1343,6 +1497,7 @@ def chat_stream(req: ChatRequest):
                         else:
                             rep_prose, rep_dict, rep_raw = _extract_cad_block(repair_response)
                             if rep_dict is None:
+                                verified_ok = False
                                 yield sse({"type": "compile_error", "message": err_msg, "cad_json": raw_json})
                                 break
                             if rep_prose:
@@ -1350,6 +1505,7 @@ def chat_stream(req: ChatRequest):
                             cad_dict, raw_json = rep_dict, rep_raw
                         continue
                     else:
+                        verified_ok = False
                         yield sse({
                             "type": "compile_error",
                             "message": err_msg,
@@ -1358,10 +1514,42 @@ def chat_stream(req: ChatRequest):
                         })
                         break
 
+                compile_ms = round((time.monotonic() - t_compile) * 1000.0, 1)
                 last_candidate = candidate
                 stage1: Stage1Result = candidate["stage1"]
+                br = candidate.get("build_report") or stage1.build_report or {}
+                attempt_preview_url = debug_store.save_attempt_preview(run_id, attempt_num, candidate.get("preview_png"))
+                part_nm = (candidate.get("telemetry") or {}).get("part_name")
+                if part_nm:
+                    debug_store.set_run_fields(run_id, part_name=part_nm)
+
+                debug_store.upsert_attempt(run_id, attempt_num, {
+                    "engine": candidate_kind,
+                    "part_name": part_nm,
+                    "compile_ms": compile_ms,
+                    "compile_error": None,
+                    "code": sculta_code if candidate_kind == "sculta" else raw_json,
+                    "preview_url": attempt_preview_url,
+                    "stage1": _serialize_stage1_for_debug(stage1),
+                    "feature_trace": list(br.get("feature_trace") or []),
+                })
+                s1_lvl = "ERROR" if not stage1.passed else ("WARN" if stage1.warnings else "INFO")
+                yield _emit_step(
+                    "stage1.done",
+                    (
+                        f"Attempt {attempt_num} Stage 1 {'PASSED' if stage1.passed else 'FAILED'} in {compile_ms:.0f}ms "
+                        f"(shells={stage1.audit.connected_shells if stage1.audit else '?'}, "
+                        f"floating={stage1.audit.floating_shells if stage1.audit else '?'}, "
+                        f"overhangs={stage1.audit.overhang_faces_exceeding_threshold if stage1.audit else '?'}, "
+                        f"issues={len(stage1.issues)}, warnings={len(stage1.warnings)})"
+                    ),
+                    level=s1_lvl,
+                    duration_ms=compile_ms,
+                )
 
                 if cad_verifier.is_cancelled():
+                    yield _emit_step("verify.cancelled", "Verification cancelled by user.", level="WARN")
+                    debug_store.finish_run(run_id, status="cancelled", conversation_id=agy_bridge.conversation_id)
                     yield sse({"type": "cancelled", "message": "Verification cancelled by user."})
                     return
 
@@ -1370,6 +1558,7 @@ def chat_stream(req: ChatRequest):
                     "type": "status",
                     "message": f"Stage 2: Visual 4-view verification (Attempt {attempt_num}/{max_attempts})...",
                 })
+                t_s2 = time.monotonic()
                 stage2 = cad_verifier.run_stage2_visual(
                     user_request=user_msg,
                     preview_png=candidate["preview_png"],
@@ -1377,21 +1566,46 @@ def chat_stream(req: ChatRequest):
                     vlm_client=vlm_client,
                     reference_image_path=state.image_path,
                 )
+                s2_ms = round((time.monotonic() - t_s2) * 1000.0, 1)
                 total_duration_sec += float(stage2.duration_seconds or 0.0)
 
+                debug_store.upsert_attempt(run_id, attempt_num, {
+                    "stage2": _serialize_stage2_for_debug(stage2),
+                    "stage2_ms": s2_ms,
+                })
+
                 if stage2.cancelled or cad_verifier.is_cancelled():
+                    yield _emit_step("verify.cancelled", "Stage 2 visual verification cancelled.", level="WARN")
+                    debug_store.finish_run(run_id, status="cancelled", conversation_id=agy_bridge.conversation_id)
                     yield sse({"type": "cancelled", "message": "Verification cancelled by user."})
                     return
+
+                s2_state = "SKIPPED" if stage2.skipped else ("PASSED" if stage2.passed else "FAILED")
+                s2_score_tag = (
+                    f", score={stage2.visual_score}/10" if stage2.visual_score is not None else ""
+                )
+                s2_sil_tag = (
+                    f", silhouette={stage2.silhouette_match}" if stage2.silhouette_match else ""
+                )
+                yield _emit_step(
+                    "stage2.done",
+                    f"Attempt {attempt_num} Stage 2 Visual QA {s2_state} in {s2_ms / 1000.0:.1f}s (issues={len(stage2.issues)}{s2_score_tag}{s2_sil_tag})",
+                    level="ERROR" if (not stage2.passed and not stage2.skipped) else ("WARN" if stage2.skipped else "INFO"),
+                    duration_ms=s2_ms,
+                )
 
                 passed_all = stage1.passed and stage2.passed
                 all_issues = list(stage1.issues) + (list(stage2.issues) if not stage2.passed else [])
                 last_issues = all_issues
                 last_fix_instructions = stage2.fix_instructions
+                debug_store.upsert_attempt(run_id, attempt_num, {"passed": passed_all})
 
                 if passed_all:
                     telemetry = _promote_staged_candidate(candidate)
+                    final_telemetry = telemetry
                     updated_cad = True
                     verified_ok = True
+                    yield _emit_step("cad.promoted", f"Promoted verified {telemetry.get('part_name', 'model')} to 3D viewport")
                     yield sse({
                         "type": "verification_result",
                         "passed": True,
@@ -1405,6 +1619,7 @@ def chat_stream(req: ChatRequest):
                         "engine": candidate_kind,
                         "sculta_elapsed_ms": telemetry.get("sculta_elapsed_ms"),
                         "preview_url": "/api/verify-preview.png",
+                        "run_id": run_id,
                     })
                     yield sse({
                         "type": "cad_updated",
@@ -1429,6 +1644,7 @@ def chat_stream(req: ChatRequest):
                         "issues": all_issues,
                         "fix_instructions": stage2.fix_instructions,
                         "preview_url": "/api/verify-preview.png",
+                        "run_id": run_id,
                     })
                     yield sse({
                         "type": "status",
@@ -1442,25 +1658,35 @@ def chat_stream(req: ChatRequest):
                         stage2,
                         format_kind=candidate_kind,
                     )
+                    debug_store.upsert_attempt(run_id, attempt_num, {"repair_prompt": repair_prompt})
+                    yield _emit_step(
+                        "repair.start",
+                        f"Auto-repair retry {attempt_num}/{MAX_VERIFY_RETRIES} for {len(all_issues)} issue(s)",
+                        level="WARN",
+                    )
                     repair_response = ""
                     for rev in agy_bridge.stream_turn(prompt=repair_prompt, model=vlm_client.model):
                         retype = rev.get("type")
                         if retype == "status":
                             yield sse({"type": "status", "message": f"Auto-repair ({attempt_num}/{MAX_VERIFY_RETRIES}): {rev.get('message', '')}"})
                         elif retype == "cancelled":
+                            debug_store.finish_run(run_id, status="cancelled", conversation_id=agy_bridge.conversation_id)
                             yield sse(rev)
                             return
                         elif retype == "error":
+                            debug_store.finish_run(run_id, status="error", error=rev.get("message"), conversation_id=agy_bridge.conversation_id)
                             yield sse(rev)
                             return
                         elif retype == "result":
                             repair_response = rev.get("response", "")
                             total_duration_sec += float(rev.get("duration_seconds", 0.0) or 0.0)
+                    debug_store.upsert_attempt(run_id, attempt_num, {"repair_raw_response": repair_response})
 
                     if candidate_kind == "sculta":
                         rep_prose, rep_code = _extract_sculta_block(repair_response)
                         if rep_code is None:
                             verified_ok = False
+                            yield _emit_step("repair.failed", "Auto-repair reply contained no ```sculta block.", level="ERROR")
                             yield sse({
                                 "type": "verification_failed",
                                 "attempts": attempt_num,
@@ -1469,6 +1695,7 @@ def chat_stream(req: ChatRequest):
                                 "preview_url": "/api/verify-preview.png",
                                 "sculta_code": sculta_code,
                                 "can_force_apply": last_candidate is not None,
+                                "run_id": run_id,
                             })
                             break
                         if rep_prose:
@@ -1478,6 +1705,7 @@ def chat_stream(req: ChatRequest):
                         rep_prose, rep_dict, rep_raw = _extract_cad_block(repair_response)
                         if rep_dict is None:
                             verified_ok = False
+                            yield _emit_step("repair.failed", "Auto-repair reply contained no ```cad-json block.", level="ERROR")
                             yield sse({
                                 "type": "verification_failed",
                                 "attempts": attempt_num,
@@ -1486,6 +1714,7 @@ def chat_stream(req: ChatRequest):
                                 "preview_url": "/api/verify-preview.png",
                                 "cad_json": raw_json,
                                 "can_force_apply": last_candidate is not None,
+                                "run_id": run_id,
                             })
                             break
                         if rep_prose:
@@ -1493,6 +1722,7 @@ def chat_stream(req: ChatRequest):
                         cad_dict, raw_json = rep_dict, rep_raw
                 else:
                     verified_ok = False
+                    yield _emit_step("verify.exhausted", f"Verification failed after {attempt_num} attempt(s).", level="ERROR")
                     yield sse({
                         "type": "verification_failed",
                         "attempts": attempt_num,
@@ -1502,7 +1732,24 @@ def chat_stream(req: ChatRequest):
                         "cad_json": raw_json,
                         "sculta_code": sculta_code,
                         "can_force_apply": last_candidate is not None,
+                        "run_id": run_id,
                     })
+
+        run_status = (
+            "passed" if updated_cad
+            else ("failed" if verified_ok is False else ("chat_only" if candidate_kind is None else "error"))
+        )
+        debug_store.finish_run(
+            run_id,
+            status=run_status,
+            part_name=(final_telemetry or state.telemetry or {}).get("part_name"),
+            engine=candidate_kind or provider,
+            verified=verified_ok,
+            updated_cad=updated_cad,
+            telemetry=final_telemetry,
+            error=final_error,
+            conversation_id=agy_bridge.conversation_id,
+        )
 
         final_reply = prose if prose else (
             f"Compiled & verified **{state.telemetry.get('part_name', 'model')}**."
@@ -1523,6 +1770,7 @@ def chat_stream(req: ChatRequest):
             "verified": verified_ok,
             "cad_json": raw_json,
             "sculta_code": sculta_code,
+            "run_id": run_id,
         })
 
     return StreamingResponse(
@@ -1593,12 +1841,33 @@ def trigger_slice():
     if not state.stl_path or not state.stl_path.exists():
         raise HTTPException(status_code=400, detail="No 3D model loaded to slice. Please generate a model first.")
 
+    t_sl = time.monotonic()
+    debug_store.log_event(
+        category="slicer.start",
+        message=f"Slicing {state.stl_path.name} for {state.print_settings.printer_model} ({state.print_settings.nozzle_diameter}mm)",
+        details=state.print_settings.model_dump(),
+    )
     slice_res = slicer.slice_to_3mf(
         input_model_path=state.stl_path,
         output_dir=SESSION_DIR / "sliced",
         print_settings=state.print_settings,
     )
+    sl_ms = round((time.monotonic() - t_sl) * 1000.0, 1)
     state.sliced_3mf_path = Path(slice_res.output_3mf_path) if (slice_res.success and slice_res.output_3mf_path) else None
+
+    debug_store.log_event(
+        category="slicer.done",
+        message=(
+            f"Slicing {'SUCCEEDED' if slice_res.success else 'FAILED'} in {sl_ms / 1000.0:.1f}s "
+            f"(time={slice_res.estimated_time_minutes:.1f}m, grams={slice_res.filament_used_grams:.1f}g, layers={slice_res.layer_count})"
+        ),
+        level="INFO" if slice_res.success else "ERROR",
+        details={
+            "duration_ms": sl_ms,
+            "output_3mf": str(slice_res.output_3mf_path) if slice_res.output_3mf_path else None,
+            "raw_output": (slice_res.raw_slicer_output or "")[-4000:],
+        },
+    )
 
     state.telemetry["is_sliced"] = slice_res.success
     state.telemetry["slicer_status"] = "Sliced (3MF Ready)" if slice_res.success else "Slicing Failed"
@@ -2157,6 +2426,153 @@ async def get_printer_status(rescan: bool = False):
         "mqtt": mqtt_status,
         "message": mqtt_status.get("gcode_state", "ONLINE") if is_online else mqtt_status.get("error", "Unreachable"),
     }
+
+
+@app.get("/api/debug/traces")
+async def list_debug_traces(limit: int = 30):
+    """Returns compact summaries of recent Studio pipeline runs + log paths for the Debug tab."""
+    return {
+        "runs": debug_store.list_runs(limit=limit),
+        "log_file": str(debug_store.log_file),
+        "traces_file": str(debug_store.traces_file),
+        "has_active_model": bool(state.stl_path and state.stl_path.exists()),
+        "active_part_name": (state.telemetry or {}).get("part_name"),
+    }
+
+
+@app.get("/api/debug/traces/{run_id}")
+async def get_debug_trace(run_id: str):
+    """Returns the complete structured trace for a single pipeline run."""
+    run = debug_store.get_run(run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail=f"Trace '{run_id}' not found.")
+    return run
+
+
+@app.get("/api/debug/events")
+async def list_debug_events(limit: int = 150):
+    """Returns recent structured server/slicer/import/error events (newest first)."""
+    return {"events": debug_store.list_events(limit=limit)}
+
+
+@app.get("/api/debug/attempt-preview/{run_id}/{attempt_num}.png")
+async def get_debug_attempt_preview(run_id: str, attempt_num: int):
+    """Serves the persisted 4-view verification PNG for a historical run attempt."""
+    path = debug_store.get_attempt_preview_path(run_id, attempt_num)
+    if not path:
+        raise HTTPException(status_code=404, detail="Attempt preview image not found.")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/debug/export/{run_id}")
+async def export_debug_trace(run_id: str):
+    """Downloads a full JSON diagnostic bundle for a pipeline run."""
+    run = debug_store.get_run(run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail=f"Trace '{run_id}' not found.")
+    return JSONResponse(
+        content=run,
+        headers={"Content-Disposition": f'attachment; filename="{run_id}.json"'},
+    )
+
+
+@app.post("/api/debug/clear")
+async def clear_debug_traces():
+    """Clears stored debug traces and event logs."""
+    debug_store.clear()
+    return {"status": "cleared"}
+
+
+@app.post("/api/debug/diagnose-active")
+def diagnose_active_model():
+    """Runs full per-feature CAD compile diagnostics + Stage 1 STL topology audit on the currently loaded model."""
+    if not state.stl_path or not state.stl_path.exists():
+        raise HTTPException(status_code=400, detail="No active 3D model loaded to diagnose.")
+
+    part_name = (state.telemetry or {}).get("part_name") or state.stl_path.stem
+    run_id = debug_store.start_run(
+        endpoint="/api/debug/diagnose-active",
+        provider="diagnostic",
+        model="local-audit",
+        cad_mode="sculta" if state.sculta_script else "generative",
+        user_message=f"On-demand X-ray audit of active model: {part_name}",
+    )
+
+    build_report: Dict[str, Any] = {}
+    compile_ms = 0.0
+    code_blob = ""
+    engine = "stl"
+
+    if state.assembly_plan is not None and hasattr(state.assembly_plan, "features"):
+        engine = "opencascade"
+        code_blob = state.assembly_plan.model_dump_json(indent=2)
+        debug_store.set_run_fields(run_id, extracted_kind="cad-json", extracted_code=code_blob, engine=engine, part_name=part_name)
+        debug_store.add_step(run_id, "diagnose.compile", f"Re-compiling {len(state.assembly_plan.features)} features with per-feature profiling...")
+        t0 = time.monotonic()
+        try:
+            from vlm_pipeline.library.cad_engine import GenerativeCADBuilder
+            _, build_report = GenerativeCADBuilder.build_generative_plan_with_report(state.assembly_plan)
+            compile_ms = round((time.monotonic() - t0) * 1000.0, 1)
+            slow = [f for f in build_report.get("feature_trace", []) if f.get("elapsed_ms", 0) >= 1500]
+            debug_store.add_step(
+                run_id,
+                "diagnose.compile.done",
+                f"Re-compiled {len(build_report.get('feature_trace', []))} feature passes in {compile_ms:.0f}ms ({len(slow)} slow >=1.5s)",
+                level="WARN" if (slow or build_report.get("used_compound_fallback")) else "INFO",
+                duration_ms=compile_ms,
+            )
+        except Exception as exc:
+            compile_ms = round((time.monotonic() - t0) * 1000.0, 1)
+            debug_store.add_step(run_id, "diagnose.compile.error", f"Compile diagnostic failed: {exc}", level="ERROR", duration_ms=compile_ms)
+    elif state.sculta_script:
+        engine = "sculta"
+        code_blob = state.sculta_script
+        debug_store.set_run_fields(run_id, extracted_kind="sculta", extracted_code=code_blob, engine=engine, part_name=part_name)
+
+    t_audit = time.monotonic()
+    stage1 = CADVerifier.run_stage1(state.stl_path, build_report=build_report)
+    audit_ms = round((time.monotonic() - t_audit) * 1000.0, 1)
+
+    preview_src = state.verify_preview_path if (state.verify_preview_path and state.verify_preview_path.exists()) else None
+    if preview_src is None:
+        tmp_png = SESSION_DIR / "verify" / "diagnose_4view.png"
+        render_stl_4view_sheet(state.stl_path, tmp_png, title=f"Diagnostic 4-View — {part_name}")
+        preview_src = tmp_png
+    preview_url = debug_store.save_attempt_preview(run_id, 1, preview_src)
+
+    debug_store.upsert_attempt(run_id, 1, {
+        "engine": engine,
+        "part_name": part_name,
+        "compile_ms": compile_ms,
+        "code": code_blob,
+        "preview_url": preview_url,
+        "stage1": _serialize_stage1_for_debug(stage1),
+        "feature_trace": list(build_report.get("feature_trace") or []),
+        "passed": stage1.passed,
+    })
+    debug_store.add_step(
+        run_id,
+        "stage1.done",
+        (
+            f"STL Audit: watertight={stage1.audit.is_watertight if stage1.audit else '?'}, "
+            f"shells={stage1.audit.connected_shells if stage1.audit else '?'}, "
+            f"floating={stage1.audit.floating_shells if stage1.audit else '?'}, "
+            f"overhangs={stage1.audit.overhang_faces_exceeding_threshold if stage1.audit else '?'} ({stage1.overhang_pct:.1f}%), "
+            f"issues={len(stage1.issues)}, warnings={len(stage1.warnings)}"
+        ),
+        level="ERROR" if not stage1.passed else ("WARN" if stage1.warnings else "INFO"),
+        duration_ms=audit_ms,
+    )
+    debug_store.finish_run(
+        run_id,
+        status="passed" if stage1.passed else "failed",
+        part_name=part_name,
+        engine=engine,
+        verified=stage1.passed,
+        updated_cad=False,
+        telemetry=state.telemetry,
+    )
+    return debug_store.get_run(run_id)
 
 
 def start_studio_server(port: int = 8000):

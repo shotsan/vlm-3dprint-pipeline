@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -24,6 +25,8 @@ class Stage1Result:
     audit: Optional[PrintabilityAuditResult] = None
     bbox_mm: Dict[str, float] = field(default_factory=dict)
     build_report: Dict[str, Any] = field(default_factory=dict)
+    triangle_count: int = 0
+    overhang_pct: float = 0.0
 
     def to_summary_text(self) -> str:
         lines = [
@@ -32,6 +35,8 @@ class Stage1Result:
             f"(non_manifold_edges={self.audit.non_manifold_edges if self.audit else '?'})",
             f"Connected Shells: {self.audit.connected_shells if self.audit else '?'}, "
             f"Floating/Suspended Shells: {self.audit.floating_shells if self.audit else '?'}",
+            f"Triangles: {self.triangle_count}, Overhang Faces (>45°): "
+            f"{self.audit.overhang_faces_exceeding_threshold if self.audit else '?'} ({self.overhang_pct:.1f}%)",
         ]
         if self.bbox_mm:
             lines.append(
@@ -58,6 +63,11 @@ class Stage2Result:
     raw_response: str = ""
     duration_seconds: float = 0.0
     cancelled: bool = False
+    prompt_sent: str = ""
+    stderr_text: str = ""
+    provider: str = ""
+    visual_score: Optional[int] = None
+    silhouette_match: str = ""
 
 
 def render_stl_4view_sheet(
@@ -356,6 +366,20 @@ class CADVerifier:
                 + ", ".join(build_report["empty_cuts"])
             )
 
+        if build_report.get("skipped_features"):
+            warnings.append(
+                "CAD feature(s) were skipped during compile (returned empty geometry): "
+                + ", ".join(build_report["skipped_features"])
+            )
+
+        tri_count = int(len(tris))
+        ov_faces = int(audit.overhang_faces_exceeding_threshold or 0)
+        ov_pct = round((ov_faces / tri_count) * 100.0, 1) if tri_count > 0 else 0.0
+        if ov_faces >= 500 or ov_pct >= 12.0:
+            warnings.append(
+                f"High steep overhang surface area (>45°): {ov_faces:,} faces ({ov_pct:.1f}% of {tri_count:,} triangles) — will require tree supports."
+            )
+
         if float(mn[2]) > 1.5:
             issues.append(
                 f"Entire model is suspended above the build plate (min Z = {mn[2]:.1f} mm; must rest on Z = 0)."
@@ -376,6 +400,8 @@ class CADVerifier:
             audit=audit,
             bbox_mm=bbox_mm,
             build_report=build_report,
+            triangle_count=tri_count,
+            overhang_pct=ov_pct,
         )
 
     def run_stage2_visual(
@@ -399,7 +425,7 @@ class CADVerifier:
             ref_note = f"\nAlso inspect the user's attached reference image at: {reference_image_path.resolve()}"
 
         verifier_prompt = (
-            "You are an independent 3D CAD Visual Quality Verifier.\n"
+            "You are a STRICT, independent 3D CAD Visual Quality Verifier.\n"
             f"Use your read_file tool ONLY to visually inspect the 4-view shaded CAD render at: {preview_png.resolve()}"
             f"{ref_note}\n"
             "Do NOT run shell commands, do NOT edit any files, and do NOT browse the repo.\n\n"
@@ -408,22 +434,33 @@ class CADVerifier:
             "or a studio quad view labeled F / R / T / ISO).\n\n"
             f"[User Request]: {user_request}\n\n"
             f"[Stage 1 Geometric Audit]:\n{stage1.to_summary_text()}\n\n"
-            "CHECK STRICTLY FOR:\n"
-            "1. Any spurious, unrequested, floating, or suspended objects/fragments (anything detached or red or hovering above Z=0).\n"
-            "2. Severe geometry defects: twisted/spiky/collapsed lofts, severed limbs or walls, accidental holes punching into the wrong part, or broken silhouettes.\n"
-            "3. Clear fidelity failure against what the user explicitly requested.\n\n"
-            "Be practical and objective: minor stylistic imperfections on a clean, solid, connected print-ready model should PASS. "
-            "FAIL only when there are real floating/spurious objects, broken/twisted/severed geometry, or clear mismatches against the user request.\n\n"
+            "INSPECT ALL 4 VIEWS CRITICALLY AND CHECK EVERY CRITERION:\n"
+            "1. FLOATING / SPURIOUS GEOMETRY: Any detached fragments, bright red shells, hovering pieces above Z=0, or unrequested artifacts -> MUST FAIL.\n"
+            "2. GEOMETRY & TRANSITION DEFECTS: Twisted/spiky/collapsed lofts, severed limbs/walls, accidental cutouts punching through the wrong surface, "
+            "or jarring flat-topped step shelves / unblended cylinder-to-box joints where smooth or anatomical form was requested -> MUST FAIL.\n"
+            "3. SILHOUETTE & RECOGNIZABILITY FIDELITY: Ask honestly: would an unbiased human looking ONLY at these 4 views immediately recognize "
+            "the requested object (and match the reference image if attached)? If the proportions are wrong, key defining features are missing/unrecognizable, "
+            "or an organic/character/vehicle request collapsed into a crude blocky primitive toy -> rate silhouette_match='poor', visual_score<=5, and MUST FAIL.\n"
+            "4. PRINTABILITY & OVERHANGS: Flag severe unnecessary horizontal shelves, floating undersides, or fragile paper-thin necks.\n"
+            "5. BED GROUNDING: Bottom contact must rest solidly on the dashed green Z=0 line without hovering or unstable point contact.\n\n"
+            "DO NOT rubber-stamp mediocre or barely-resembling models just because Stage 1 is watertight. "
+            "PASS ONLY when visual_score >= 6, silhouette_match is 'good' or 'partial', AND there are zero floating parts, zero broken geometry, and clear visual fidelity to the request.\n\n"
             "Return ONLY valid JSON (no prose outside JSON):\n"
-            '{"passed": true|false, "issues": ["short factual defect 1", ...], "fix_instructions": "concrete CAD coordinate/feature fix instructions if passed is false, else empty string"}'
+            '{"passed": true|false, "visual_score": 1-10, "silhouette_match": "good"|"partial"|"poor", '
+            '"issues": ["short factual defect 1", ...], '
+            '"fix_instructions": "concrete CAD feature/coordinate/profile fix instructions if passed is false, else empty string"}'
         )
 
         if provider in ("antigravity", "agy", "antigravity-cli"):
-            return self._run_agy_visual_verifier(
+            res = self._run_agy_visual_verifier(
                 verifier_prompt=verifier_prompt,
                 preview_png=preview_png,
                 model=getattr(vlm_client, "model", None),
+                reference_image_path=reference_image_path,
             )
+            res.prompt_sent = verifier_prompt
+            res.provider = provider
+            return res
 
         # Other multimodal providers (gemini, anthropic, openai, claude-cli)
         try:
@@ -436,12 +473,17 @@ class CADVerifier:
                 system_prompt="You are a strict, objective 3D CAD visual verifier. Return ONLY JSON.",
                 temperature=0.0,
             )
-            return self._parse_stage2_json(raw)
+            res = self._parse_stage2_json(raw)
+            res.prompt_sent = verifier_prompt
+            res.provider = provider
+            return res
         except Exception as e:
             return Stage2Result(
                 passed=True,
                 skipped=True,
                 issues=[f"Stage 2 visual verifier unavailable ({e}); relied on Stage 1."],
+                prompt_sent=verifier_prompt,
+                provider=provider,
             )
 
     def _run_agy_visual_verifier(
@@ -449,6 +491,7 @@ class CADVerifier:
         verifier_prompt: str,
         preview_png: Path,
         model: Optional[str] = None,
+        reference_image_path: Optional[Path] = None,
     ) -> Stage2Result:
         agy_bin = shutil.which("agy") or "/home/santosh/.local/bin/agy"
         if not shutil.which("agy") and not Path(agy_bin).exists():
@@ -460,14 +503,19 @@ class CADVerifier:
             "--output-format",
             "json",
             "--effort",
-            "low",
+            "medium",
             "--add-dir",
             str(preview_png.parent.resolve()),
         ]
+        if reference_image_path and reference_image_path.exists():
+            ref_dir = str(reference_image_path.parent.resolve())
+            if ref_dir != str(preview_png.parent.resolve()):
+                cmd.extend(["--add-dir", ref_dir])
         if model and model not in ("inherit", "default", ""):
             cmd.extend(["--model", model])
         cmd.extend(["-p", verifier_prompt])
 
+        t0 = time.monotonic()
         try:
             proc = subprocess.Popen(
                 cmd,
@@ -491,28 +539,30 @@ class CADVerifier:
                 if self._active_proc is proc:
                     self._active_proc = None
 
+        elapsed_sec = round(time.monotonic() - t0, 1)
         if self.is_cancelled():
-            return Stage2Result(passed=False, cancelled=True)
+            return Stage2Result(passed=False, cancelled=True, duration_seconds=elapsed_sec)
 
         if proc.returncode != 0 and not stdout_text.strip():
             return Stage2Result(
                 passed=True,
                 skipped=True,
                 issues=[f"Stage 2 verifier exited {proc.returncode}: {stderr_text.strip()[:200]}"],
+                stderr_text=stderr_text.strip(),
+                duration_seconds=elapsed_sec,
             )
 
-        duration = 0.0
         response_text = stdout_text.strip()
         try:
             wrapper = json.loads(response_text)
             if isinstance(wrapper, dict) and "response" in wrapper:
                 response_text = str(wrapper.get("response") or "")
-                duration = float(wrapper.get("duration_seconds") or 0.0)
         except Exception:
             pass
 
         res = self._parse_stage2_json(response_text)
-        res.duration_seconds = round(duration, 1)
+        res.duration_seconds = elapsed_sec
+        res.stderr_text = stderr_text.strip()
         return res
 
     @staticmethod
@@ -545,12 +595,32 @@ class CADVerifier:
         raw_issues = parsed.get("issues") or []
         issues = [str(x).strip() for x in raw_issues if str(x).strip()]
         fix_instr = str(parsed.get("fix_instructions") or "").strip()
+
+        visual_score: Optional[int] = None
+        if parsed.get("visual_score") is not None:
+            try:
+                visual_score = int(round(float(parsed["visual_score"])))
+            except Exception:
+                visual_score = None
+
+        silhouette_match = str(parsed.get("silhouette_match") or "").strip().lower()
+
+        # Hard programmatic gate: prevent rubber-stamp passes when score or silhouette fidelity is poor
+        if visual_score is not None and visual_score < 6 and passed:
+            passed = False
+            issues.append(f"Visual quality score {visual_score}/10 is below minimum threshold (6/10).")
+        if silhouette_match == "poor" and passed:
+            passed = False
+            issues.append("Silhouette fidelity rated 'poor' against user request.")
+
         return Stage2Result(
             passed=passed,
             skipped=False,
             issues=issues,
             fix_instructions=fix_instr,
             raw_response=raw_text,
+            visual_score=visual_score,
+            silhouette_match=silhouette_match,
         )
 
     @staticmethod

@@ -683,6 +683,267 @@
             gap: 8px;
         }
 
+        /* Right Panel Segmented Tabs (Chat | Debug) */
+        .panel-tab-bar {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border-subtle);
+            border-radius: 9px;
+            padding: 3px;
+        }
+        .panel-tab-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
+            font-family: var(--font-sans);
+            font-size: 12px;
+            font-weight: 600;
+            padding: 5px 11px;
+            border-radius: 6px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.15s;
+        }
+        .panel-tab-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.05); }
+        .panel-tab-btn.active {
+            background: rgba(56, 189, 248, 0.16);
+            color: #e0f2fe;
+            box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.35);
+        }
+        .debug-badge {
+            font-family: var(--font-mono);
+            font-size: 10px;
+            font-weight: 700;
+            padding: 1px 6px;
+            border-radius: 999px;
+            display: none;
+        }
+        .debug-badge.err { display: inline-block; background: rgba(239, 68, 68, 0.25); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+        .debug-badge.warn { display: inline-block; background: rgba(245, 158, 11, 0.22); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.4); }
+        .debug-badge.live { display: inline-block; background: rgba(56, 189, 248, 0.22); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.45); }
+
+        /* Debug Observability Panel */
+        .debug-panel {
+            display: none;
+            flex: 1;
+            flex-direction: column;
+            overflow: hidden;
+            background: #0d1018;
+        }
+        .debug-panel.active { display: flex; }
+        .debug-toolbar {
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--border-subtle);
+            background: rgba(17, 20, 28, 0.85);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .debug-toolbar-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .debug-select {
+            flex: 1;
+            min-width: 180px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            color: #f8fafc;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            padding: 5px 8px;
+            border-radius: 6px;
+            outline: none;
+        }
+        .debug-btn {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border-subtle);
+            color: var(--text-secondary);
+            font-size: 11px;
+            font-weight: 500;
+            padding: 5px 9px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.15s;
+            white-space: nowrap;
+        }
+        .debug-btn:hover { background: rgba(255, 255, 255, 0.11); color: #fff; }
+        .debug-btn.primary {
+            background: rgba(56, 189, 248, 0.15);
+            border-color: rgba(56, 189, 248, 0.35);
+            color: #7dd3fc;
+        }
+        .debug-btn.primary:hover { background: rgba(56, 189, 248, 0.25); color: #fff; }
+        .debug-subtabs {
+            display: flex;
+            gap: 4px;
+            border-bottom: 1px solid var(--border-subtle);
+            padding: 6px 14px 0 14px;
+            background: rgba(15, 18, 26, 0.7);
+        }
+        .debug-subtab {
+            background: transparent;
+            border: none;
+            border-bottom: 2px solid transparent;
+            color: var(--text-muted);
+            font-size: 11.5px;
+            font-weight: 600;
+            padding: 6px 10px 8px 10px;
+            cursor: pointer;
+        }
+        .debug-subtab:hover { color: var(--text-primary); }
+        .debug-subtab.active { color: #38bdf8; border-bottom-color: #38bdf8; }
+        .debug-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px 14px 20px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .dbg-card {
+            background: rgba(20, 24, 34, 0.9);
+            border: 1px solid var(--border-subtle);
+            border-radius: 10px;
+            padding: 11px 12px;
+        }
+        .dbg-card-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+            font-size: 11.5px;
+            font-weight: 700;
+            color: #e2e8f0;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+        .dbg-pill {
+            font-family: var(--font-mono);
+            font-size: 10px;
+            font-weight: 700;
+            padding: 2px 7px;
+            border-radius: 999px;
+            text-transform: uppercase;
+        }
+        .dbg-pill.ok { background: rgba(34, 197, 94, 0.18); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.35); }
+        .dbg-pill.warn { background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.35); }
+        .dbg-pill.err { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+        .dbg-pill.info { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35); }
+        .dbg-kv-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 6px 10px;
+            font-size: 11.5px;
+        }
+        .dbg-kv {
+            display: flex;
+            justify-content: space-between;
+            gap: 6px;
+            background: rgba(255, 255, 255, 0.025);
+            padding: 4px 7px;
+            border-radius: 6px;
+        }
+        .dbg-kv span:first-child { color: var(--text-muted); }
+        .dbg-kv span:last-child { font-family: var(--font-mono); color: #f8fafc; text-align: right; }
+        .dbg-timeline {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            font-family: var(--font-mono);
+            font-size: 11px;
+        }
+        .dbg-tl-row {
+            display: grid;
+            grid-template-columns: 58px 98px 1fr;
+            gap: 6px;
+            padding: 4px 6px;
+            border-radius: 5px;
+            background: rgba(255, 255, 255, 0.02);
+            align-items: start;
+        }
+        .dbg-tl-row.WARN { background: rgba(245, 158, 11, 0.09); border-left: 2px solid #f59e0b; }
+        .dbg-tl-row.ERROR { background: rgba(239, 68, 68, 0.12); border-left: 2px solid #ef4444; }
+        .dbg-tl-t { color: var(--text-muted); }
+        .dbg-tl-stage { color: #38bdf8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .dbg-tl-msg { color: #e2e8f0; word-break: break-word; }
+        .dbg-feat-table-wrap {
+            max-height: 240px;
+            overflow: auto;
+            border: 1px solid var(--border-subtle);
+            border-radius: 7px;
+            margin-top: 6px;
+        }
+        .dbg-feat-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-family: var(--font-mono);
+            font-size: 10.5px;
+        }
+        .dbg-feat-table th {
+            position: sticky;
+            top: 0;
+            background: #151a26;
+            color: var(--text-muted);
+            text-align: left;
+            padding: 5px 6px;
+            border-bottom: 1px solid var(--border-subtle);
+        }
+        .dbg-feat-table td {
+            padding: 4px 6px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+            color: #cbd5e1;
+        }
+        .dbg-feat-table tr.slow td { background: rgba(245, 158, 11, 0.08); }
+        .dbg-feat-table tr.bad td { background: rgba(239, 68, 68, 0.12); }
+        .dbg-pre {
+            margin-top: 6px;
+            background: #07090f;
+            border: 1px solid var(--border-subtle);
+            border-radius: 6px;
+            padding: 8px;
+            font-family: var(--font-mono);
+            font-size: 10.5px;
+            line-height: 1.45;
+            color: #cbd5e1;
+            white-space: pre-wrap;
+            word-break: break-word;
+            max-height: 260px;
+            overflow: auto;
+        }
+        .dbg-list {
+            margin: 4px 0 0 16px;
+            font-size: 11.5px;
+            line-height: 1.45;
+        }
+        .dbg-list.err li { color: #fca5a5; }
+        .dbg-list.warn li { color: #fcd34d; }
+        .dbg-preview-img {
+            width: 100%;
+            border-radius: 7px;
+            border: 1px solid var(--border-subtle);
+            margin-top: 6px;
+            cursor: zoom-in;
+        }
+        .dbg-link-btn {
+            background: none;
+            border: none;
+            color: #38bdf8;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            padding: 2px 0;
+            text-decoration: underline;
+            margin-top: 4px;
+        }
+
         .chat-stream {
             flex: 1;
             overflow-y: auto;
@@ -1250,12 +1511,19 @@
             </div>
         </div>
 
-        <!-- RIGHT: Claude / ChatGPT Style Conversational Studio -->
+        <!-- RIGHT: Conversational Studio + Debug Observability Panel -->
         <div class="chat-section">
             <div class="chat-header">
-                <div class="chat-header-title">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-                    Multimodal Iteration Chat
+                <div class="panel-tab-bar" role="tablist">
+                    <button class="panel-tab-btn active" id="tabChatBtn" onclick="switchRightTab('chat')" role="tab">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                        Chat
+                    </button>
+                    <button class="panel-tab-btn" id="tabDebugBtn" onclick="switchRightTab('debug')" role="tab" title="Inspect prompts, per-feature CAD timings, Stage 1/2 verifier verdicts, errors, and slicer logs">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20v-9"/><path d="M14 7a4 4 0 0 1 4 4v3a6 6 0 0 1-12 0v-3a4 4 0 0 1 4-4z"/><path d="M14.12 3.88 16 2"/><path d="M21 21a4 4 0 0 0-3.81-4"/><path d="M21 5a4 4 0 0 1-3.55 3.97"/><path d="M22 13h-4"/><path d="M3 21a4 4 0 0 1 3.81-4"/><path d="M3 5a4 4 0 0 0 3.55 3.97"/><path d="M6 13H2"/><path d="M8 2l1.88 1.88"/><path d="M9 7.13V6a3 3 0 1 1 6 0v1.13"/></svg>
+                        Debug
+                        <span class="debug-badge" id="debugTabBadge"></span>
+                    </button>
                 </div>
                 <div class="brand-badge" id="printerProfileBadge">Detecting Printer...</div>
             </div>
@@ -1270,8 +1538,35 @@
                 </div>
             </div>
 
+            <!-- DEBUG OBSERVABILITY TAB PANEL -->
+            <div class="debug-panel" id="debugPanel">
+                <div class="debug-toolbar">
+                    <div class="debug-toolbar-row">
+                        <select class="debug-select" id="debugRunSelect" onchange="selectDebugRun(this.value)">
+                            <option value="">No traces recorded yet...</option>
+                        </select>
+                        <button class="debug-btn" onclick="refreshDebugPanel(true)" title="Refresh traces and logs">↻</button>
+                    </div>
+                    <div class="debug-toolbar-row">
+                        <button class="debug-btn primary" id="btnDiagnoseActive" onclick="diagnoseActiveModel()" title="Run per-feature OpenCASCADE timing & STL overhang/topology audit on the currently loaded model">🔬 Audit Active Model</button>
+                        <button class="debug-btn" onclick="exportSelectedDebugTrace()" title="Download full JSON trace bundle">⬇ Export JSON</button>
+                        <button class="debug-btn" onclick="clearDebugTraces()" title="Clear stored debug traces">Clear</button>
+                    </div>
+                </div>
+                <div class="debug-subtabs">
+                    <button class="debug-subtab active" id="dbgSubOverview" onclick="switchDebugSubtab('overview')">Overview &amp; Attempts</button>
+                    <button class="debug-subtab" id="dbgSubIO" onclick="switchDebugSubtab('io')">Prompt &amp; Raw I/O</button>
+                    <button class="debug-subtab" id="dbgSubEvents" onclick="switchDebugSubtab('events')">Server / Slicer Log</button>
+                </div>
+                <div class="debug-body" id="debugBody">
+                    <div class="dbg-card" style="color: var(--text-muted); font-size: 12px;">
+                        Click <strong>🔬 Audit Active Model</strong> to profile the currently loaded 3D model, or send a chat prompt to record a live end-to-end trace.
+                    </div>
+                </div>
+            </div>
+
             <!-- Floating Input Pill Container -->
-            <div class="chat-input-wrapper">
+            <div class="chat-input-wrapper" id="chatInputWrapper">
                 <div class="mode-selector-bar">
                     <button class="mode-pill active" id="modeGenerative" onclick="setCadMode('generative')" title="Continuous B-spline lofts & organic curvature (no stitched primitives)">
                         🌿 Freeform Organic
@@ -3146,7 +3441,18 @@
                             continue;
                         }
 
-                        if (ev.type === "status") {
+                        if (ev.type === "debug_run") {
+                            activeDebugRunId = ev.run_id;
+                            selectedDebugRunId = ev.run_id;
+                            setDebugBadge("live", "LIVE");
+                            if (activeRightTab === "debug") {
+                                refreshDebugPanel(false);
+                            }
+                        } else if (ev.type === "debug_step") {
+                            if (activeRightTab === "debug") {
+                                scheduleDebugRefresh();
+                            }
+                        } else if (ev.type === "status") {
                             ui.statusTextEl.innerText = ev.message || "Working...";
                         } else if (ev.type === "delta") {
                             rawStreamText += ev.text || "";
@@ -3255,6 +3561,14 @@
                             if (scultaToShow) {
                                 attachScultaCodeDetails(ui.footerEl, scultaToShow);
                             }
+                            if (ev.run_id) {
+                                const dbgBtn = document.createElement("button");
+                                dbgBtn.className = "dbg-link-btn";
+                                dbgBtn.innerText = "🐞 Inspect full trace in Debug tab →";
+                                dbgBtn.onclick = () => openRunInDebugTab(ev.run_id);
+                                ui.footerEl.appendChild(dbgBtn);
+                            }
+                            refreshDebugPanel(false);
                             scrollChatIfNearBottom();
                         }
                     }
@@ -3344,10 +3658,471 @@
         }
         animate();
 
+        // ======================== DEBUG OBSERVABILITY TAB ========================
+        let activeRightTab = "chat";
+        let activeDebugSubtab = "overview";
+        let activeDebugRunId = null;
+        let selectedDebugRunId = null;
+        let debugRunsCache = [];
+        let debugSelectedTrace = null;
+        let debugEventsCache = [];
+        let debugLogFilePath = "";
+        let debugRefreshTimer = null;
+
+        function setDebugBadge(kind, text) {
+            const el = document.getElementById("debugTabBadge");
+            if (!el) return;
+            el.className = "debug-badge" + (kind ? (" " + kind) : "");
+            el.innerText = text || "";
+        }
+
+        function switchRightTab(tab) {
+            activeRightTab = tab;
+            const isDebug = tab === "debug";
+            document.getElementById("tabChatBtn").classList.toggle("active", !isDebug);
+            document.getElementById("tabDebugBtn").classList.toggle("active", isDebug);
+            document.getElementById("chatStream").style.display = isDebug ? "none" : "flex";
+            document.getElementById("chatInputWrapper").style.display = isDebug ? "none" : "block";
+            document.getElementById("debugPanel").classList.toggle("active", isDebug);
+            if (isDebug) {
+                refreshDebugPanel(true);
+            }
+        }
+
+        function openRunInDebugTab(runId) {
+            selectedDebugRunId = runId;
+            switchRightTab("debug");
+            selectDebugRun(runId);
+        }
+
+        function switchDebugSubtab(sub) {
+            activeDebugSubtab = sub;
+            document.getElementById("dbgSubOverview").classList.toggle("active", sub === "overview");
+            document.getElementById("dbgSubIO").classList.toggle("active", sub === "io");
+            document.getElementById("dbgSubEvents").classList.toggle("active", sub === "events");
+            renderDebugBody();
+        }
+
+        function scheduleDebugRefresh() {
+            if (debugRefreshTimer) return;
+            debugRefreshTimer = setTimeout(() => {
+                debugRefreshTimer = null;
+                refreshDebugPanel(false);
+            }, 600);
+        }
+
+        function fmtMs(ms) {
+            if (ms === null || ms === undefined || isNaN(ms)) return "—";
+            const v = Number(ms);
+            return v >= 1000 ? `${(v / 1000).toFixed(2)}s` : `${Math.round(v)}ms`;
+        }
+
+        function statusPillHtml(status) {
+            const s = (status || "unknown").toLowerCase();
+            if (s === "passed" || s === "ok" || s === "chat_only") return `<span class="dbg-pill ok">${escapeHtml(s)}</span>`;
+            if (s === "running") return `<span class="dbg-pill info">running</span>`;
+            if (s === "cancelled" || s === "skipped" || s === "interrupted" || s === "compound_fallback" || s === "empty_cut") {
+                return `<span class="dbg-pill warn">${escapeHtml(s)}</span>`;
+            }
+            return `<span class="dbg-pill err">${escapeHtml(s)}</span>`;
+        }
+
+        async function refreshDebugPanel(fetchDetail = true) {
+            try {
+                const [trRes, evRes] = await Promise.all([
+                    fetch("/api/debug/traces"),
+                    fetch("/api/debug/events?limit=150"),
+                ]);
+                if (trRes.ok) {
+                    const data = await trRes.json();
+                    debugRunsCache = data.runs || [];
+                    debugLogFilePath = data.log_file || "";
+                    renderDebugRunSelector();
+                    updateDebugTabBadgeFromRuns();
+                    if (!selectedDebugRunId && debugRunsCache.length > 0) {
+                        selectedDebugRunId = debugRunsCache[0].run_id;
+                        document.getElementById("debugRunSelect").value = selectedDebugRunId;
+                    }
+                }
+                if (evRes.ok) {
+                    const evData = await evRes.json();
+                    debugEventsCache = evData.events || [];
+                }
+                if (fetchDetail && selectedDebugRunId) {
+                    await fetchDebugRunDetail(selectedDebugRunId);
+                } else {
+                    renderDebugBody();
+                }
+            } catch (e) {
+                console.error("Debug refresh error:", e);
+            }
+        }
+
+        function updateDebugTabBadgeFromRuns() {
+            if (isStreamingTurn) {
+                setDebugBadge("live", "LIVE");
+                return;
+            }
+            if (!debugRunsCache.length) {
+                setDebugBadge("", "");
+                return;
+            }
+            const latest = debugRunsCache[0];
+            const sum = latest.summary || {};
+            if (latest.status === "running") {
+                setDebugBadge("live", "LIVE");
+            } else if ((sum.error_count || 0) > 0 || latest.status === "failed" || latest.status === "error") {
+                setDebugBadge("err", `${Math.max(1, sum.error_count || 0)} err`);
+            } else if ((sum.warning_count || 0) > 0) {
+                setDebugBadge("warn", `${sum.warning_count} warn`);
+            } else {
+                setDebugBadge("", "");
+            }
+        }
+
+        function renderDebugRunSelector() {
+            const sel = document.getElementById("debugRunSelect");
+            if (!sel) return;
+            if (!debugRunsCache.length) {
+                sel.innerHTML = `<option value="">No traces recorded yet — click Audit Active Model or run a chat turn</option>`;
+                return;
+            }
+            sel.innerHTML = debugRunsCache.map(r => {
+                const sum = r.summary || {};
+                const icon = r.status === "passed" ? "✓" : (r.status === "running" ? "●" : (r.status === "chat_only" ? "💬" : "✕"));
+                const label = r.part_name || (r.user_message || r.endpoint).slice(0, 34);
+                const errTag = (sum.error_count || 0) > 0 ? ` [${sum.error_count}E]` : ((sum.warning_count || 0) > 0 ? ` [${sum.warning_count}W]` : "");
+                return `<option value="${escapeHtml(r.run_id)}">${icon} ${escapeHtml(label)} • ${fmtMs(r.duration_ms)}${errTag}</option>`;
+            }).join("");
+            if (selectedDebugRunId && debugRunsCache.some(r => r.run_id === selectedDebugRunId)) {
+                sel.value = selectedDebugRunId;
+            }
+        }
+
+        async function selectDebugRun(runId) {
+            selectedDebugRunId = runId || null;
+            if (!selectedDebugRunId) {
+                debugSelectedTrace = null;
+                renderDebugBody();
+                return;
+            }
+            await fetchDebugRunDetail(selectedDebugRunId);
+        }
+
+        async function fetchDebugRunDetail(runId) {
+            try {
+                const res = await fetch(`/api/debug/traces/${encodeURIComponent(runId)}`);
+                if (res.ok) {
+                    debugSelectedTrace = await res.json();
+                }
+            } catch (e) {
+                console.error("Failed loading trace detail:", e);
+            }
+            renderDebugBody();
+        }
+
+        async function diagnoseActiveModel() {
+            const btn = document.getElementById("btnDiagnoseActive");
+            const orig = btn.innerText;
+            btn.disabled = true;
+            btn.innerText = "⏳ Profiling...";
+            try {
+                const res = await fetch("/api/debug/diagnose-active", { method: "POST" });
+                const data = await res.json();
+                if (!res.ok) {
+                    alert(data.detail || "No active model loaded to diagnose.");
+                    return;
+                }
+                selectedDebugRunId = data.run_id;
+                debugSelectedTrace = data;
+                activeDebugSubtab = "overview";
+                switchDebugSubtab("overview");
+                await refreshDebugPanel(false);
+            } catch (e) {
+                alert("Audit error: " + e.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerText = orig;
+            }
+        }
+
+        function exportSelectedDebugTrace() {
+            if (!selectedDebugRunId) {
+                alert("No trace selected to export.");
+                return;
+            }
+            window.open(`/api/debug/export/${encodeURIComponent(selectedDebugRunId)}`, "_blank");
+        }
+
+        async function clearDebugTraces() {
+            if (!confirm("Clear all recorded Debug traces and event logs?")) return;
+            await fetch("/api/debug/clear", { method: "POST" });
+            selectedDebugRunId = null;
+            debugSelectedTrace = null;
+            debugRunsCache = [];
+            debugEventsCache = [];
+            setDebugBadge("", "");
+            renderDebugRunSelector();
+            renderDebugBody();
+        }
+
+        function copyDebugText(btn, text) {
+            navigator.clipboard.writeText(text || "").then(() => {
+                const old = btn.innerText;
+                btn.innerText = "Copied!";
+                setTimeout(() => { btn.innerText = old; }, 1200);
+            });
+        }
+
+        function renderDebugBody() {
+            const body = document.getElementById("debugBody");
+            if (!body) return;
+
+            if (activeDebugSubtab === "events") {
+                const logNote = debugLogFilePath
+                    ? `<div style="font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); margin-bottom: 6px;">Disk log: ${escapeHtml(debugLogFilePath)}</div>`
+                    : "";
+                if (!debugEventsCache.length) {
+                    body.innerHTML = `<div class="dbg-card">${logNote}<div style="color: var(--text-muted); font-size: 12px;">No server or slicer events recorded yet.</div></div>`;
+                    return;
+                }
+                const rows = debugEventsCache.map(ev => {
+                    const ts = (ev.timestamp || "").split("T")[1]?.replace("Z", "") || "";
+                    const det = ev.details && Object.keys(ev.details).length
+                        ? `<details style="margin-top:4px;"><summary style="cursor:pointer; color:#94a3b8; font-size:10px;">details</summary><pre class="dbg-pre">${escapeHtml(JSON.stringify(ev.details, null, 2))}</pre></details>`
+                        : "";
+                    return `<div class="dbg-tl-row ${escapeHtml(ev.level || 'INFO')}">
+                        <span class="dbg-tl-t">${escapeHtml(ts.slice(0, 8))}</span>
+                        <span class="dbg-tl-stage" title="${escapeHtml(ev.category || '')}">${escapeHtml(ev.category || '')}</span>
+                        <span class="dbg-tl-msg">${escapeHtml(ev.message || '')}${det}</span>
+                    </div>`;
+                }).join("");
+                body.innerHTML = `<div class="dbg-card"><div class="dbg-card-head"><span>Live Server / Slicer Event Log</span><span>${debugEventsCache.length} events</span></div>${logNote}<div class="dbg-timeline">${rows}</div></div>`;
+                return;
+            }
+
+            const tr = debugSelectedTrace;
+            if (!tr) {
+                body.innerHTML = `
+                    <div class="dbg-card" style="font-size: 12px; color: var(--text-secondary); line-height: 1.55;">
+                        <strong>No pipeline trace selected.</strong><br>
+                        • Click <strong>🔬 Audit Active Model</strong> above to profile the currently loaded 3D model (per-feature timings, bounding boxes, overhangs, compound fallbacks, watertightness).<br>
+                        • Or send any prompt in the <strong>Chat</strong> tab to record full prompt → VLM → CAD compile → Stage 1 → Stage 2 → Auto-repair traces live.
+                    </div>
+                `;
+                return;
+            }
+
+            if (activeDebugSubtab === "io") {
+                const promptText = tr.prompt_sent || "(No VLM prompt — local diagnostic or non-prompted run)";
+                const rawResp = tr.raw_vlm_response || "(No raw VLM response recorded)";
+                const codeText = tr.extracted_code || "(No CAD JSON or Sculta-Pipe code extracted)";
+                body.innerHTML = `
+                    <div class="dbg-card">
+                        <div class="dbg-card-head">
+                            <span>1. Prompt Sent to AI (${(tr.prompt_chars || 0).toLocaleString()} chars)</span>
+                            <button class="debug-btn" onclick="copyDebugText(this, debugSelectedTrace.prompt_sent)">Copy</button>
+                        </div>
+                        <pre class="dbg-pre">${escapeHtml(promptText)}</pre>
+                    </div>
+                    <div class="dbg-card">
+                        <div class="dbg-card-head">
+                            <span>2. Raw AI Response (${(tr.raw_vlm_chars || 0).toLocaleString()} chars • ${fmtMs(tr.vlm_duration_ms)})</span>
+                            <button class="debug-btn" onclick="copyDebugText(this, debugSelectedTrace.raw_vlm_response)">Copy</button>
+                        </div>
+                        <pre class="dbg-pre">${escapeHtml(rawResp)}</pre>
+                    </div>
+                    <div class="dbg-card">
+                        <div class="dbg-card-head">
+                            <span>3. Extracted CAD Code (${escapeHtml(tr.extracted_kind || 'none')})</span>
+                            <button class="debug-btn" onclick="copyDebugText(this, debugSelectedTrace.extracted_code)">Copy</button>
+                        </div>
+                        <pre class="dbg-pre">${escapeHtml(codeText)}</pre>
+                    </div>
+                `;
+                return;
+            }
+
+            // OVERVIEW & ATTEMPTS TAB
+            const sum = tr.summary || {};
+            const errCard = tr.error
+                ? `<div class="dbg-card" style="border-color: rgba(239,68,68,0.45); background: rgba(239,68,68,0.08);">
+                       <div class="dbg-card-head" style="color:#fca5a5;"><span>Run Error</span></div>
+                       <div style="font-size:12px; color:#fecaca; font-family:var(--font-mono);">${escapeHtml(tr.error)}</div>
+                   </div>`
+                : "";
+
+            const summaryCard = `
+                <div class="dbg-card">
+                    <div class="dbg-card-head">
+                        <span>Run Summary • ${escapeHtml(tr.part_name || tr.endpoint)}</span>
+                        ${statusPillHtml(tr.status)}
+                    </div>
+                    <div style="font-size:11.5px; color:var(--text-secondary); margin-bottom:8px;">
+                        "${escapeHtml(tr.user_message || '')}"
+                    </div>
+                    <div class="dbg-kv-grid">
+                        <div class="dbg-kv"><span>Total Time</span><span>${fmtMs(tr.duration_ms)}</span></div>
+                        <div class="dbg-kv"><span>VLM Latency</span><span>${fmtMs(tr.vlm_duration_ms)}</span></div>
+                        <div class="dbg-kv"><span>Provider / Mode</span><span>${escapeHtml(tr.provider)} / ${escapeHtml(tr.cad_mode)}</span></div>
+                        <div class="dbg-kv"><span>Engine / Attempts</span><span>${escapeHtml(tr.engine || '—')} (${(tr.attempts || []).length})</span></div>
+                        <div class="dbg-kv"><span>Errors / Warnings</span><span style="color:${(sum.error_count||0)>0?'#fca5a5':((sum.warning_count||0)>0?'#fcd34d':'#86efac')}">${sum.error_count || 0} / ${sum.warning_count || 0}</span></div>
+                        <div class="dbg-kv"><span>Conversation</span><span>${escapeHtml((tr.conversation_id || '—').slice(0, 12))}</span></div>
+                    </div>
+                </div>
+            `;
+
+            const tlRows = (tr.timeline || []).map(step => {
+                const dur = step.duration_ms ? ` (${fmtMs(step.duration_ms)})` : "";
+                return `<div class="dbg-tl-row ${escapeHtml(step.level || 'INFO')}">
+                    <span class="dbg-tl-t">+${fmtMs(step.t_ms)}</span>
+                    <span class="dbg-tl-stage" title="${escapeHtml(step.stage)}">${escapeHtml(step.stage)}</span>
+                    <span class="dbg-tl-msg">${escapeHtml(step.message)}${escapeHtml(dur)}</span>
+                </div>`;
+            }).join("") || `<div style="color:var(--text-muted); font-size:11px;">No timeline steps recorded.</div>`;
+
+            const timelineCard = `
+                <div class="dbg-card">
+                    <div class="dbg-card-head"><span>Execution Waterfall</span><span>${(tr.timeline || []).length} spans</span></div>
+                    <div class="dbg-timeline">${tlRows}</div>
+                </div>
+            `;
+
+            const attemptsHtml = (tr.attempts || []).map(att => {
+                const s1 = att.stage1 || null;
+                const s2 = att.stage2 || null;
+                const feats = att.feature_trace || [];
+
+                const compileErrHtml = att.compile_error
+                    ? `<div style="margin-top:6px; padding:8px; border-radius:6px; background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.35);">
+                           <div style="font-size:11.5px; font-weight:600; color:#fca5a5;">Compile Error: ${escapeHtml(att.compile_error)}</div>
+                           ${att.compile_traceback ? `<details style="margin-top:4px;"><summary style="cursor:pointer; font-size:10.5px; color:#fecaca;">Full Python Traceback</summary><pre class="dbg-pre">${escapeHtml(att.compile_traceback)}</pre></details>` : ""}
+                       </div>`
+                    : "";
+
+                let stage1Html = "";
+                if (s1) {
+                    const bb = s1.bbox_mm || {};
+                    const envStr = bb.size_x !== undefined ? `${bb.size_x}×${bb.size_y}×${bb.size_z} mm` : "—";
+                    const zStr = bb.min_z !== undefined ? `[${bb.min_z}, ${bb.max_z}] mm` : "—";
+                    const issHtml = (s1.issues || []).length
+                        ? `<ul class="dbg-list err">${s1.issues.map(i => `<li>${escapeHtml(i)}</li>`).join("")}</ul>` : "";
+                    const warnHtml = (s1.warnings || []).length
+                        ? `<ul class="dbg-list warn">${s1.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join("")}</ul>` : "";
+                    stage1Html = `
+                        <div style="margin-top:8px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+                                <span style="font-size:11px; font-weight:700; color:#94a3b8;">STAGE 1 • TOPOLOGY &amp; GEOMETRY</span>
+                                ${statusPillHtml(s1.passed ? "passed" : "failed")}
+                            </div>
+                            <div class="dbg-kv-grid">
+                                <div class="dbg-kv"><span>Watertight</span><span style="color:${s1.watertight?'#86efac':'#fca5a5'}">${s1.watertight ? 'YES' : 'NO'} (${s1.non_manifold_edges ?? 0} nm)</span></div>
+                                <div class="dbg-kv"><span>Shells / Floating</span><span style="color:${(s1.floating_shells||0)>0?'#fca5a5':'#86efac'}">${s1.connected_shells ?? '?'} / ${s1.floating_shells ?? '?'}</span></div>
+                                <div class="dbg-kv"><span>Overhangs (&gt;45°)</span><span style="color:${(s1.overhang_faces||0)>=500?'#fcd34d':'#86efac'}">${(s1.overhang_faces ?? 0).toLocaleString()} (${s1.overhang_pct ?? 0}%)</span></div>
+                                <div class="dbg-kv"><span>Triangles / Vol</span><span>${(s1.triangle_count ?? 0).toLocaleString()} / ${s1.volume_cm3 ?? '?'} cm³</span></div>
+                                <div class="dbg-kv"><span>Envelope</span><span>${escapeHtml(envStr)}</span></div>
+                                <div class="dbg-kv"><span>Z Range / Fallback</span><span>${escapeHtml(zStr)} • ${s1.used_compound_fallback ? 'COMPOUND' : 'B-Rep'}</span></div>
+                            </div>
+                            ${issHtml}${warnHtml}
+                        </div>
+                    `;
+                }
+
+                let featHtml = "";
+                if (feats.length) {
+                    const slowCount = feats.filter(f => (f.elapsed_ms || 0) >= 1000).length;
+                    const badCount = feats.filter(f => f.status && f.status !== "ok").length;
+                    const rows = feats.map(f => {
+                        const rowCls = (f.status && f.status !== "ok") ? "bad" : ((f.elapsed_ms || 0) >= 1000 ? "slow" : "");
+                        const zInfo = f.bbox_mm ? `Z[${f.bbox_mm.min_z},${f.bbox_mm.max_z}]` : "—";
+                        return `<tr class="${rowCls}" title="${escapeHtml(f.note || '')}">
+                            <td>${escapeHtml(f.feature_id)}</td>
+                            <td>${escapeHtml(f.operation)}/${escapeHtml(f.boolean)}</td>
+                            <td style="text-align:right; color:${(f.elapsed_ms||0)>=1000?'#fcd34d':'#cbd5e1'}">${fmtMs(f.elapsed_ms)}</td>
+                            <td>${statusPillHtml(f.status || 'ok')}</td>
+                            <td style="text-align:right;">${f.volume_delta_mm3 >= 0 ? '+' : ''}${f.volume_delta_mm3}</td>
+                            <td>${escapeHtml(zInfo)}</td>
+                        </tr>`;
+                    }).join("");
+                    featHtml = `
+                        <details style="margin-top:8px;" ${badCount > 0 || slowCount > 0 ? "open" : ""}>
+                            <summary style="cursor:pointer; font-size:11px; font-weight:700; color:#7dd3fc;">
+                                PER-FEATURE CAD PROFILER (${feats.length} passes • ${slowCount} slow ≥1s • ${badCount} issues)
+                            </summary>
+                            <div class="dbg-feat-table-wrap">
+                                <table class="dbg-feat-table">
+                                    <thead><tr><th>Feature</th><th>Op/Bool</th><th>Time</th><th>Status</th><th>Δmm³</th><th>Z Range</th></tr></thead>
+                                    <tbody>${rows}</tbody>
+                                </table>
+                            </div>
+                        </details>
+                    `;
+                }
+
+                let stage2Html = "";
+                if (s2) {
+                    const s2Status = s2.skipped ? "skipped" : (s2.passed ? "passed" : "failed");
+                    const s2MetaParts = [];
+                    if (s2.visual_score !== null && s2.visual_score !== undefined) s2MetaParts.push(`score ${s2.visual_score}/10`);
+                    if (s2.silhouette_match) s2MetaParts.push(`silhouette: ${s2.silhouette_match}`);
+                    s2MetaParts.push(`${s2.duration_seconds || 0}s`);
+                    const s2Iss = (s2.issues || []).length
+                        ? `<ul class="dbg-list err">${s2.issues.map(i => `<li>${escapeHtml(i)}</li>`).join("")}</ul>` : "";
+                    const fixBox = s2.fix_instructions
+                        ? `<div style="margin-top:5px; font-size:11px; color:#fcd34d;"><strong>Fix instructions:</strong> ${escapeHtml(s2.fix_instructions)}</div>` : "";
+                    stage2Html = `
+                        <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border-subtle);">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                                <span style="font-size:11px; font-weight:700; color:#94a3b8;">STAGE 2 • VISUAL 4-VIEW QA (${escapeHtml(s2MetaParts.join(' • '))})</span>
+                                ${statusPillHtml(s2Status)}
+                            </div>
+                            ${s2Iss}${fixBox}
+                            ${s2.raw_response ? `<details style="margin-top:4px;"><summary style="cursor:pointer; font-size:10.5px; color:#94a3b8;">Raw Stage 2 Verifier Verdict</summary><pre class="dbg-pre">${escapeHtml(s2.raw_response)}</pre></details>` : ""}
+                            ${s2.prompt_sent ? `<details style="margin-top:4px;"><summary style="cursor:pointer; font-size:10.5px; color:#94a3b8;">Stage 2 Verifier Prompt</summary><pre class="dbg-pre">${escapeHtml(s2.prompt_sent)}</pre></details>` : ""}
+                            ${s2.stderr_text ? `<details style="margin-top:4px;"><summary style="cursor:pointer; font-size:10.5px; color:#fca5a5;">Stage 2 Stderr</summary><pre class="dbg-pre">${escapeHtml(s2.stderr_text)}</pre></details>` : ""}
+                        </div>
+                    `;
+                }
+
+                const previewHtml = att.preview_url
+                    ? `<details style="margin-top:8px;" open>
+                           <summary style="cursor:pointer; font-size:11px; font-weight:700; color:#94a3b8;">4-VIEW VERIFICATION RENDER</summary>
+                           <img class="dbg-preview-img" src="${att.preview_url}?t=${Date.now()}" alt="Attempt ${att.attempt} 4-View" onclick="window.open('${att.preview_url}', '_blank')">
+                       </details>`
+                    : "";
+
+                const repairHtml = (att.repair_prompt || att.repair_raw_response)
+                    ? `<details style="margin-top:8px;">
+                           <summary style="cursor:pointer; font-size:11px; font-weight:700; color:#fcd34d;">AUTO-REPAIR TURN TRIGGERED AFTER ATTEMPT ${att.attempt}</summary>
+                           ${att.repair_prompt ? `<div style="font-size:10.5px; color:#94a3b8; margin-top:4px;">Repair Prompt:</div><pre class="dbg-pre">${escapeHtml(att.repair_prompt)}</pre>` : ""}
+                           ${att.repair_raw_response ? `<div style="font-size:10.5px; color:#94a3b8; margin-top:4px;">Repair Raw Reply:</div><pre class="dbg-pre">${escapeHtml(att.repair_raw_response)}</pre>` : ""}
+                       </details>`
+                    : "";
+
+                return `
+                    <div class="dbg-card">
+                        <div class="dbg-card-head">
+                            <span>Attempt ${att.attempt} • ${escapeHtml(att.engine || tr.engine || 'cad')} • ${fmtMs(att.compile_ms)}</span>
+                            ${statusPillHtml(att.passed ? "passed" : "failed")}
+                        </div>
+                        ${compileErrHtml}
+                        ${stage1Html}
+                        ${featHtml}
+                        ${stage2Html}
+                        ${previewHtml}
+                        ${repairHtml}
+                    </div>
+                `;
+            }).join("");
+
+            body.innerHTML = errCard + summaryCard + timelineCard + attemptsHtml;
+        }
+
         // Hydrate ALL UI state dynamically from live backend endpoints
         loadSettings();
         loadPrintSettings();
         loadSessionState();
+        refreshDebugPanel(false);
         refreshPrinterStatus(true);
         setInterval(() => refreshPrinterStatus(false), 15000);
     </script>

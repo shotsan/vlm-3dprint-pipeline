@@ -1275,8 +1275,14 @@ vlm-print status</code></pre>
                     </div>
                     <div class="card">
                         <div class="card-icon">👁️</div>
-                        <div class="card-title">Stage 2: 4-View Visual VLM Verifier</div>
-                        <p class="card-desc">Renders a fast (~2s) solid-shaded 4-view verification sheet (Isometric Front/Back, Side XZ, Front YZ with dashed green <code>Z=0</code> build plate line and crimson-red floating shell highlights) for independent read-only visual QA before publishing.</p>
+                        <div class="card-title">Stage 2: Strict 4-View Visual VLM Verifier</div>
+                        <p class="card-desc">Renders a solid-shaded 4-view verification sheet (with dashed green <code>Z=0</code> build plate line and crimson-red floating shell highlights) and enforces a strict 5-point visual QA rubric (programmatic <code>visual_score &gt;= 6/10</code> and <code>silhouette_match != "poor"</code> gate) with reference-image comparison before publishing.</p>
+                    </div>
+                </div>
+                <div class="callout tip">
+                    <div class="callout-icon">🐞</div>
+                    <div class="callout-content">
+                        <strong>Built-In Debug Observability Tab:</strong> Switch to the <strong>Debug</strong> tab next to Chat to inspect every pipeline run's execution waterfall, per-feature OpenCASCADE compile timings &amp; volume deltas, Stage 1 overhang/topology warnings, Stage 2 raw verdicts &amp; prompts, full AI prompt/response I/O, OrcaSlicer logs, and one-click <strong>Audit Active Model</strong> (<code>POST /api/debug/diagnose-active</code>).
                     </div>
                 </div>
                 <figure class="doc-figure">
