@@ -1317,13 +1317,62 @@ class GenerativeCADBuilder:
         if op == "LOFT":
             if len(feat.profiles) < 2:
                 return None
-            with b3d.BuildPart() as p:
-                for prof in feat.profiles:
-                    plane_obj = cls._make_profile_plane(prof, mirror_y=mirror_y)
-                    with b3d.BuildSketch(plane_obj):
-                        cls._create_profile_shape(prof)
-                b3d.loft(ruled=bool(getattr(feat, "ruled", False)))
-            return cls._apply_feature_transform(p.part, feat.transform, mirror_y=mirror_y)
+
+            def _run_loft(use_ruled: bool):
+                prof_bbs = []
+                with b3d.BuildPart() as lp:
+                    for prof in feat.profiles:
+                        plane_obj = cls._make_profile_plane(prof, mirror_y=mirror_y)
+                        with b3d.BuildSketch(plane_obj) as sk:
+                            cls._create_profile_shape(prof)
+                        try:
+                            prof_bbs.append(sk.sketch.bounding_box())
+                        except Exception:
+                            pass
+                    b3d.loft(ruled=use_ruled)
+                    f_rad = float(getattr(feat, "fillet_mm", 0.0) or 0.0)
+                    if f_rad > 0.05:
+                        try:
+                            b3d.fillet(lp.edges(), radius=f_rad)
+                        except Exception:
+                            try:
+                                b3d.fillet(lp.edges(), radius=f_rad * 0.5)
+                            except Exception:
+                                pass
+                return lp.part, prof_bbs
+
+            want_ruled = bool(getattr(feat, "ruled", False))
+            loft_part, prof_bbs = _run_loft(want_ruled)
+
+            # Detect OpenCASCADE B-spline loft Runge overshoot / self-intersection ringing
+            # (occurs when ruled=False interpolates tightly-spaced or sharply-bent profiles)
+            if not want_ruled and loft_part is not None and prof_bbs:
+                try:
+                    p_min_x = min(float(b.min.X) for b in prof_bbs)
+                    p_max_x = max(float(b.max.X) for b in prof_bbs)
+                    p_min_y = min(float(b.min.Y) for b in prof_bbs)
+                    p_max_y = max(float(b.max.Y) for b in prof_bbs)
+                    p_min_z = min(float(b.min.Z) for b in prof_bbs)
+                    p_max_z = max(float(b.max.Z) for b in prof_bbs)
+
+                    sbb = loft_part.bounding_box()
+                    over_x = max(p_min_x - float(sbb.min.X), float(sbb.max.X) - p_max_x, 0.0)
+                    over_y = max(p_min_y - float(sbb.min.Y), float(sbb.max.Y) - p_max_y, 0.0)
+                    over_z = max(p_min_z - float(sbb.min.Z), float(sbb.max.Z) - p_max_z, 0.0)
+
+                    tol_x = max(3.5, 0.25 * (p_max_x - p_min_x))
+                    tol_y = max(3.5, 0.25 * (p_max_y - p_min_y))
+                    tol_z = max(3.5, 0.25 * (p_max_z - p_min_z))
+                    vol_bad = float(getattr(loft_part, "volume", 0.0) or 0.0) <= 1e-4
+
+                    if vol_bad or over_x > tol_x or over_y > tol_y or over_z > tol_z:
+                        ruled_part, _ = _run_loft(True)
+                        if ruled_part is not None and float(getattr(ruled_part, "volume", 0.0) or 0.0) > 1e-4:
+                            loft_part = ruled_part
+                except Exception:
+                    pass
+
+            return cls._apply_feature_transform(loft_part, feat.transform, mirror_y=mirror_y)
 
         if op == "REVOLVE":
             prof = feat.profiles[0] if feat.profiles else None
@@ -1354,6 +1403,15 @@ class GenerativeCADBuilder:
                 with b3d.BuildSketch(plane_obj):
                     cls._create_profile_shape(prof)
                 b3d.extrude(amount=feat.extrude_depth, both=feat.extrude_both)
+                f_rad = float(getattr(feat, "fillet_mm", 0.0) or 0.0)
+                if f_rad > 0.05:
+                    try:
+                        b3d.fillet(p.edges(), radius=f_rad)
+                    except Exception:
+                        try:
+                            b3d.fillet(p.edges(), radius=f_rad * 0.5)
+                        except Exception:
+                            pass
             return cls._apply_feature_transform(p.part, feat.transform, mirror_y=mirror_y)
 
         if op == "SWEEP":
@@ -1398,13 +1456,13 @@ class GenerativeCADBuilder:
         """Compiles a GenerativeCADPlan and returns (part, build_report) with per-feature diagnostics."""
         plan_t0 = time.monotonic()
         part = None
-        compound_parts = []
-        use_compound = False
+        extra_solids = []  # Only individual solids whose UNION failed even after jitter retry
         feature_bboxes = []  # list of (label, boolean, bbox)
         boolean_collapse_features = []
         severing_cuts = []
         empty_cuts = []
         skipped_features = []
+        exposed_junction_shelves = []
         feature_trace = []
 
         def _solid_count(shape) -> int:
@@ -1414,6 +1472,18 @@ class GenerativeCADBuilder:
                 return len(shape.solids())
             except Exception:
                 return 1
+
+        def _total_volume(main_part, extras) -> float:
+            total = float(getattr(main_part, "volume", 0.0) or 0.0) if main_part is not None else 0.0
+            for ex in extras:
+                try:
+                    total += float(getattr(ex, "volume", 0.0) or 0.0)
+                except Exception:
+                    pass
+            return total
+
+        def _total_solids(main_part, extras) -> int:
+            return _solid_count(main_part) + sum(_solid_count(ex) for ex in extras)
 
         def _bbox_dict(shape) -> Optional[Dict[str, float]]:
             try:
@@ -1429,16 +1499,87 @@ class GenerativeCADBuilder:
             except Exception:
                 return None
 
+        def _bb_intersects(a_bb, b_bb, tol: float = 0.2) -> bool:
+            return not (
+                a_bb.max.X < b_bb.min.X - tol or a_bb.min.X > b_bb.max.X + tol
+                or a_bb.max.Y < b_bb.min.Y - tol or a_bb.min.Y > b_bb.max.Y + tol
+                or a_bb.max.Z < b_bb.min.Z - tol or a_bb.min.Z > b_bb.max.Z + tol
+            )
+
+        def _sanitize_solid(solid):
+            """Ensures positive-volume valid orientation; fixes inverted shells if possible."""
+            if solid is None:
+                return None
+            try:
+                vol = float(getattr(solid, "volume", 0.0) or 0.0)
+                if vol < 0.0 and hasattr(solid, "fix"):
+                    fixed = solid.fix()
+                    if fixed is not None and float(getattr(fixed, "volume", 0.0) or 0.0) > 0.0:
+                        return fixed
+                return solid
+            except Exception:
+                return solid
+
+        def _apply_plane_cut_to_shape(shape, feat):
+            if shape is None:
+                return None
+            return cls._build_single_feature(feat, shape, mirror_y=False)
+
         for feat in plan.features:
+            if feat.operation == "PLANE_CUT":
+                feat_t0 = time.monotonic()
+                prev_vol = _total_volume(part, extra_solids)
+                if part is not None:
+                    part = _apply_plane_cut_to_shape(part, feat)
+                new_extras = []
+                for ex in extra_solids:
+                    try:
+                        cut_ex = _apply_plane_cut_to_shape(ex, feat)
+                        if cut_ex is not None and float(getattr(cut_ex, "volume", 0.0) or 0.0) > 1e-3:
+                            new_extras.append(cut_ex)
+                    except Exception:
+                        new_extras.append(ex)
+                extra_solids = new_extras
+                new_vol = _total_volume(part, extra_solids)
+                feature_trace.append({
+                    "feature_id": feat.feature_id,
+                    "operation": feat.operation,
+                    "boolean": feat.boolean,
+                    "mirrored": False,
+                    "profiles_count": 0,
+                    "elapsed_ms": round((time.monotonic() - feat_t0) * 1000.0, 1),
+                    "status": "ok",
+                    "note": f"cut_plane={getattr(feat, 'cut_plane', 'XY')} offset={getattr(feat, 'cut_offset', 0.0)}",
+                    "bbox_mm": _bbox_dict(part),
+                    "volume_before_mm3": round(prev_vol, 1),
+                    "volume_after_mm3": round(new_vol, 1),
+                    "volume_delta_mm3": round(new_vol - prev_vol, 1),
+                    "solids_after": _total_solids(part, extra_solids),
+                })
+                continue
+
+            # Build unmirrored solid ONCE; produce Y-mirror via exact OCCT solid reflection across Plane.XZ
+            # (Prevents left-handed profile-plane twist & negative-volume inside-out mirrored lofts!)
+            unmirrored_solid = _sanitize_solid(cls._build_single_feature(feat, part, mirror_y=False))
             mirror_passes = [False, True] if getattr(feat, "mirror_y", False) else [False]
             for is_mirrored in mirror_passes:
                 feat_t0 = time.monotonic()
                 label = f"{feat.feature_id}_mirror" if is_mirrored else feat.feature_id
-                prev_vol = float(getattr(part, "volume", 0.0) or 0.0) if part is not None else 0.0
+                prev_vol = _total_volume(part, extra_solids)
                 status = "ok"
                 note = ""
 
-                feat_part = cls._build_single_feature(feat, part, mirror_y=is_mirrored)
+                if is_mirrored:
+                    if unmirrored_solid is None:
+                        feat_part = None
+                    else:
+                        try:
+                            feat_part = _sanitize_solid(b3d.mirror(unmirrored_solid, about=b3d.Plane.XZ))
+                        except Exception:
+                            feat_part = _sanitize_solid(cls._build_single_feature(feat, part, mirror_y=True))
+                else:
+                    feat_part = unmirrored_solid
+
                 if feat_part is None:
                     skipped_features.append(label)
                     feature_trace.append({
@@ -1454,29 +1595,27 @@ class GenerativeCADBuilder:
                         "volume_before_mm3": round(prev_vol, 1),
                         "volume_after_mm3": round(prev_vol, 1),
                         "volume_delta_mm3": 0.0,
-                        "solids_after": _solid_count(part),
+                        "solids_after": _total_solids(part, extra_solids),
                     })
                     continue
 
-                if feat.operation == "PLANE_CUT":
-                    part = feat_part
-                    compound_parts = [feat_part]
-                    use_compound = False
-                    new_vol = float(getattr(part, "volume", 0.0) or 0.0)
+                add_vol = float(getattr(feat_part, "volume", 0.0) or 0.0)
+                if add_vol < -1e-4:
+                    skipped_features.append(label)
                     feature_trace.append({
                         "feature_id": label,
                         "operation": feat.operation,
                         "boolean": feat.boolean,
                         "mirrored": is_mirrored,
-                        "profiles_count": 0,
+                        "profiles_count": len(getattr(feat, "profiles", []) or []),
                         "elapsed_ms": round((time.monotonic() - feat_t0) * 1000.0, 1),
-                        "status": "ok",
-                        "note": f"cut_plane={getattr(feat, 'cut_plane', 'XY')} offset={getattr(feat, 'cut_offset', 0.0)}",
-                        "bbox_mm": _bbox_dict(part),
+                        "status": "invalid_solid",
+                        "note": f"Skipped inverted negative-volume solid (volume={add_vol:.2f} mm³).",
+                        "bbox_mm": _bbox_dict(feat_part),
                         "volume_before_mm3": round(prev_vol, 1),
-                        "volume_after_mm3": round(new_vol, 1),
-                        "volume_delta_mm3": round(new_vol - prev_vol, 1),
-                        "solids_after": _solid_count(part),
+                        "volume_after_mm3": round(prev_vol, 1),
+                        "volume_delta_mm3": 0.0,
+                        "solids_after": _total_solids(part, extra_solids),
                     })
                     continue
 
@@ -1497,67 +1636,151 @@ class GenerativeCADBuilder:
 
                 if part is None or (feat.boolean == "BASE" and not is_mirrored):
                     part = feat_part
-                    compound_parts = [feat_part]
                 elif feat.boolean == "UNION" or (feat.boolean == "BASE" and is_mirrored):
-                    if use_compound:
-                        compound_parts.append(feat_part)
-                        status = "compound_fallback"
-                        note = "Appended to Compound (prior union fell back)."
-                    else:
-                        add_vol = float(getattr(feat_part, "volume", 0.0) or 0.0)
+                    # Detect exposed planar end-cap shelves where a LOFT cap partially enters parent & protrudes outside
+                    if (
+                        part is not None
+                        and feat.operation == "LOFT"
+                        and len(getattr(feat, "profiles", []) or []) >= 2
+                    ):
+                        try:
+                            part_bb = part.bounding_box()
+                            has_rot = any(abs(float(a)) > 1e-3 for a in (feat.transform.rotation_deg or [0, 0, 0]))
+                            tx, ty, tz = [float(v) for v in (feat.transform.translation_mm or [0, 0, 0])]
+                            if is_mirrored:
+                                ty = -ty
+                            cap_planes = []
+                            if not has_rot:
+                                for st_prof in (feat.profiles[0], feat.profiles[-1]):
+                                    pl = cls._make_profile_plane(st_prof, mirror_y=is_mirrored)
+                                    po = pl.origin + b3d.Vector(tx, ty, tz)
+                                    cap_planes.append((po, pl.z_dir))
+                            for face in feat_part.faces():
+                                if face.geom_type != b3d.GeomType.PLANE:
+                                    continue
+                                f_area = float(face.area)
+                                if f_area < 4.0:
+                                    continue
+                                f_center = face.center()
+                                f_norm = face.normal_at()
+                                if cap_planes:
+                                    is_end_cap = False
+                                    for po, pz in cap_planes:
+                                        if abs(float(f_norm.dot(pz))) > 0.95 and abs(float((f_center - po).dot(pz))) < 0.35:
+                                            is_end_cap = True
+                                            break
+                                    if not is_end_cap:
+                                        continue
+                                f_bb = face.bounding_box()
+                                if not _bb_intersects(f_bb, part_bb, tol=0.1):
+                                    continue
+                                outside = face - part
+                                out_area = sum(float(of.area) for of in outside.faces()) if outside is not None else f_area
+                                in_area = max(0.0, f_area - out_area)
+                                exp_ratio = out_area / f_area if f_area > 0 else 0.0
+                                if in_area >= 4.0 and out_area >= 12.0 and 0.08 <= exp_ratio <= 0.92:
+                                    shelf_info = {
+                                        "feature_id": label,
+                                        "ruled": bool(getattr(feat, "ruled", False)),
+                                        "cap_area_mm2": round(f_area, 1),
+                                        "inside_area_mm2": round(in_area, 1),
+                                        "exposed_area_mm2": round(out_area, 1),
+                                        "exposed_pct": round(exp_ratio * 100.0, 1),
+                                        "center_mm": [round(float(f_center.X), 1), round(float(f_center.Y), 1), round(float(f_center.Z), 1)],
+                                        "normal": [round(float(f_norm.X), 2), round(float(f_norm.Y), 2), round(float(f_norm.Z), 2)],
+                                    }
+                                    exposed_junction_shelves.append(shelf_info)
+                                    if status == "ok":
+                                        status = "exposed_shelf"
+                                    shelf_note = (
+                                        f"Exposed flat end-cap shelf: {out_area:.1f}mm² ({exp_ratio*100:.0f}%) "
+                                        f"protrudes outside parent at ({f_center.X:.1f}, {f_center.Y:.1f}, {f_center.Z:.1f})."
+                                    )
+                                    note = f"{note} {shelf_note}".strip()
+                        except Exception:
+                            pass
+
+                    # Attempt clean boolean UNION onto main `part`; on tangent-coplanar collapse, retry with 0.02mm jitter
+                    part_vol = float(getattr(part, "volume", 0.0) or 0.0)
+                    fused_ok = False
+                    last_union_err = ""
+                    for jitter in ((0.0, 0.0, 0.0), (0.02, 0.0, 0.02)):
+                        cand_add = feat_part.translate(jitter) if jitter != (0.0, 0.0, 0.0) else feat_part
                         try:
                             with b3d.BuildPart() as p:
                                 b3d.add(part)
-                                b3d.add(feat_part, mode=b3d.Mode.ADD)
+                                b3d.add(cand_add, mode=b3d.Mode.ADD)
                             fused = p.part
                             new_vol = float(getattr(fused, "volume", 0.0) or 0.0)
-                            # Guard against OpenCASCADE tangent-loft boolean collapse
-                            if new_vol >= max(prev_vol, add_vol) * 0.90:
+                            if new_vol >= max(part_vol, add_vol) * 0.90:
                                 part = fused
-                                compound_parts.append(feat_part)
-                            else:
-                                use_compound = True
-                                compound_parts.append(feat_part)
-                                boolean_collapse_features.append(label)
-                                status = "compound_fallback"
-                                note = f"Union volume collapsed ({prev_vol:.1f} + {add_vol:.1f} -> {new_vol:.1f} mm³); fell back to Compound."
+                                fused_ok = True
+                                if jitter != (0.0, 0.0, 0.0):
+                                    note = f"{note} Resolved OCCT coplanar tangent union via 0.02mm jitter.".strip()
+                                break
+                            last_union_err = f"Union volume collapsed ({part_vol:.1f} + {add_vol:.1f} -> {new_vol:.1f} mm³)"
                         except Exception as exc:
-                            use_compound = True
-                            compound_parts.append(feat_part)
-                            boolean_collapse_features.append(label)
-                            status = "compound_fallback"
-                            note = f"OpenCASCADE union exception ({exc}); fell back to Compound."
+                            last_union_err = f"OpenCASCADE union exception ({exc})"
+
+                    if not fused_ok:
+                        # Isolate ONLY this failing solid in extra_solids; keep main `part` clean for future unions!
+                        extra_solids.append(feat_part)
+                        boolean_collapse_features.append(label)
+                        status = "compound_fallback"
+                        note = f"{note} {last_union_err}; isolated in Compound without poisoning subsequent unions.".strip()
                 elif feat.boolean == "DIFFERENCE":
-                    if use_compound:
-                        part = b3d.Compound(children=compound_parts)
-                        use_compound = False
                     prev_sols = _solid_count(part)
-                    with b3d.BuildPart() as p:
-                        b3d.add(part)
-                        b3d.add(feat_part, mode=b3d.Mode.SUBTRACT)
-                    part = p.part
-                    compound_parts = [part]
-                    new_sols = _solid_count(part)
-                    new_vol = float(getattr(part, "volume", 0.0) or 0.0)
-                    if new_sols > prev_sols:
-                        severing_cuts.append((label, prev_sols, new_sols))
-                        status = "severed"
-                        note = f"Cut split solid from {prev_sols} to {new_sols} solids."
-                    elif prev_vol > 0 and abs(prev_vol - new_vol) < 1e-3:
-                        empty_cuts.append(label)
-                        status = "empty_cut"
-                        note = "Cut did not intersect existing solid (0 mm³ removed)."
+                    part_vol = float(getattr(part, "volume", 0.0) or 0.0)
+                    try:
+                        with b3d.BuildPart() as p:
+                            b3d.add(part)
+                            b3d.add(feat_part, mode=b3d.Mode.SUBTRACT)
+                        sub_res = p.part
+                        new_vol = float(getattr(sub_res, "volume", 0.0) or 0.0)
+                        # Guard against OCCT boolean explosion where a tiny cut vaporizes >70% of the body
+                        if part_vol > 0 and add_vol < part_vol * 0.35 and new_vol < part_vol * 0.30:
+                            status = "boolean_corrupted"
+                            note = (
+                                f"Rejected corrupted OCCT DIFFERENCE cut (tiny {add_vol:.1f}mm³ cutter would have "
+                                f"vaporized body {part_vol:.1f} -> {new_vol:.1f} mm³)."
+                            )
+                        else:
+                            part = sub_res
+                            new_sols = _solid_count(part)
+                            if new_sols > prev_sols:
+                                severing_cuts.append((label, prev_sols, new_sols))
+                                status = "severed"
+                                note = f"Cut split solid from {prev_sols} to {new_sols} solids."
+                            elif part_vol > 0 and abs(part_vol - new_vol) < 1e-3:
+                                empty_cuts.append(label)
+                                status = "empty_cut"
+                                note = "Cut did not intersect existing solid (0 mm³ removed)."
+                    except Exception as exc:
+                        status = "boolean_corrupted"
+                        note = f"OCCT DIFFERENCE exception ({exc}); preserved intact solid."
+
+                    # Also subtract from any extra_solid whose AABB overlaps the cutter
+                    if extra_solids and fbb is not None:
+                        updated_extras = []
+                        for ex in extra_solids:
+                            try:
+                                if _bb_intersects(ex.bounding_box(), fbb, tol=0.1):
+                                    with b3d.BuildPart() as px:
+                                        b3d.add(ex)
+                                        b3d.add(feat_part, mode=b3d.Mode.SUBTRACT)
+                                    updated_extras.append(px.part)
+                                else:
+                                    updated_extras.append(ex)
+                            except Exception:
+                                updated_extras.append(ex)
+                        extra_solids = updated_extras
                 elif feat.boolean == "INTERSECT":
-                    if use_compound:
-                        part = b3d.Compound(children=compound_parts)
-                        use_compound = False
                     with b3d.BuildPart() as p:
                         b3d.add(part)
                         b3d.add(feat_part, mode=b3d.Mode.INTERSECT)
                     part = p.part
-                    compound_parts = [part]
 
-                cur_vol = float(getattr(part, "volume", 0.0) or 0.0) if part is not None else 0.0
+                cur_vol = _total_volume(part, extra_solids)
                 feature_trace.append({
                     "feature_id": label,
                     "operation": feat.operation,
@@ -1571,10 +1794,11 @@ class GenerativeCADBuilder:
                     "volume_before_mm3": round(prev_vol, 1),
                     "volume_after_mm3": round(cur_vol, 1),
                     "volume_delta_mm3": round(cur_vol - prev_vol, 1),
-                    "solids_after": _solid_count(part),
+                    "solids_after": _total_solids(part, extra_solids),
                 })
 
-        final_part = b3d.Compound(children=compound_parts) if (use_compound and len(compound_parts) > 1) else part
+        use_compound = len(extra_solids) > 0
+        final_part = b3d.Compound(children=[part] + extra_solids) if (use_compound and part is not None) else part
 
         # Post-compile solid-level connectivity & attribution report
         report = {
@@ -1585,6 +1809,7 @@ class GenerativeCADBuilder:
             "severing_cuts": [f"{lbl} ({a}->{b} solids)" for lbl, a, b in severing_cuts],
             "empty_cuts": empty_cuts,
             "skipped_features": skipped_features,
+            "exposed_junction_shelves": exposed_junction_shelves,
             "used_compound_fallback": use_compound,
             "total_compile_ms": round((time.monotonic() - plan_t0) * 1000.0, 1),
             "feature_trace": feature_trace,
@@ -1649,7 +1874,8 @@ class GenerativeCADBuilder:
         elif shape == "rounded_rect":
             w = float(params.get("width", 30.0))
             h = float(params.get("height", 20.0))
-            r = min(float(params.get("radius", 3.0)), min(w, h) * 0.45)
+            raw_r = params.get("radius", params.get("corner_radius", 3.0))
+            r = min(float(raw_r), min(w, h) * 0.45)
             b3d.RectangleRounded(width=w, height=h, radius=r)
         elif shape == "polygon" and prof.points:
             b3d.Polygon(prof.points)

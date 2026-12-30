@@ -823,8 +823,9 @@ def _build_interactive_agy_prompt(user_msg: str, mode: str, is_first_turn: bool)
             "2. When creating or modifying 3D geometry, write a brief natural response AND include ONE fenced ```sculta block containing ONLY valid Sculta-Pipe code.\n"
             "3. ALWAYS start the script with `units(\"mm\")` and assign the final part to a descriptive snake_case variable name (the last assigned part exports automatically).\n"
             "4. ALWAYS end the script with `| align_z0(0)` on the final part followed by `assert grounded(<part>, 0)` and `assert connected(<part>)` so floating or disconnected geometry is impossible.\n"
-            "5. Build volume: 256x256x256 mm, minimum wall thickness >= 1.2 mm. Build ONLY what the user requested (zero unrequested/spurious objects).\n"
-            "6. If an imported STL is loaded in the viewport and the user asks to modify it directly, use `load(\"<stl_filename>\", yup=false) | repair()` as the base and apply boolean `| add(...)` / `| cut(...)` / `| smooth_add(...)` / `| smooth_cut(...)`.\n"
+            "5. SEAMLESS ORGANIC JUNCTIONS: Avoid abrupt exposed flat shelves when joining limbs/bosses/plates to a curved body — prefer `| smooth_add(..., k=2.0..5.0)` / `| smooth_cut(..., k=1.5..3.0)` for organic transitions, or tuck/taper root ends cleanly inside the parent body.\n"
+            "6. Build volume: 256x256x256 mm, minimum wall thickness >= 1.2 mm. Build ONLY what the user requested (zero unrequested/spurious objects).\n"
+            "7. If an imported STL is loaded in the viewport and the user asks to modify it directly, use `load(\"<stl_filename>\", yup=false) | repair()` as the base and apply boolean `| add(...)` / `| cut(...)` / `| smooth_add(...)` / `| smooth_cut(...)`.\n"
             f"\n[Official Installed Sculta-Pipe Spec]:\n{live_spec}\n"
         )
         sections = [sculta_rules]
@@ -848,17 +849,18 @@ def _build_interactive_agy_prompt(user_msg: str, mode: str, is_first_turn: bool)
             "1. Talk naturally, concisely, and interactively: answer questions, discuss printability/design choices, explain your changes, or ask clarifying questions when the request is ambiguous.\n"
             "2. If the user is only asking a question or discussing ideas without asking to create/change the 3D geometry, reply in plain text/markdown ONLY (do NOT include a cad-json block).\n"
             "3. When creating or modifying 3D geometry, write a brief natural response AND include ONE fenced ```cad-json block containing ONLY valid JSON:\n"
-            "   - GenerativeCADPlan: {\"part_name\": str, \"description\": str, \"target_material\": \"PLA\", \"features\": [{\"feature_id\": str, \"operation\": \"LOFT\"|\"REVOLVE\"|\"SWEEP\"|\"EXTRUDE\"|\"PLANE_CUT\", \"boolean\": \"BASE\"|\"UNION\"|\"DIFFERENCE\"|\"INTERSECT\", \"ruled\": bool, \"mirror_y\": bool, \"profiles\": [{\"origin\": [x,y,z], \"normal\": [nx,ny,nz], \"x_dir\": [xx,xy,xz], \"shape\": \"ellipse\"|\"circle\"|\"rounded_rect\"|\"spline\"|\"polygon\", \"parameters\": {...}}]}], \"surface_modifier\": null|{...}}\n"
+            "   - GenerativeCADPlan: {\"part_name\": str, \"description\": str, \"target_material\": \"PLA\", \"features\": [{\"feature_id\": str, \"operation\": \"LOFT\"|\"REVOLVE\"|\"SWEEP\"|\"EXTRUDE\"|\"PLANE_CUT\", \"boolean\": \"BASE\"|\"UNION\"|\"DIFFERENCE\"|\"INTERSECT\", \"ruled\": bool, \"mirror_y\": bool, \"fillet_mm\": float, \"profiles\": [{\"origin\": [x,y,z], \"normal\": [nx,ny,nz], \"x_dir\": [xx,xy,xz], \"shape\": \"ellipse\"|\"circle\"|\"rounded_rect\"|\"spline\"|\"polygon\", \"parameters\": {...}}]}], \"surface_modifier\": null|{...}}\n"
             "   - NEVER use hardcoded `ORGANIC_SHAPE` shortcuts.\n"
-            "   - Procedural surface/lattice skins (`voronoi`, `gyroid`, `schwarz_p`, `diamond`, or `none`): use `surface_modifier` (`pattern`, `cell_size_mm`, `strut_thickness_mm` >= 1.2, `shell_thickness_mm`, `solid_core`, `preserve_base_mm`, `preserve_thin_mm`).\n"
+            "   - Procedural surface/lattice skins (`smooth`, `voronoi`, `gyroid`, `schwarz_p`, `diamond`, or `none`): use `surface_modifier` (`pattern`, `blend_radius_mm` for `smooth`, or `cell_size_mm`, `strut_thickness_mm` >= 1.2, `shell_thickness_mm`, `solid_core`, `preserve_base_mm`, `preserve_thin_mm`). Use `pattern: \"smooth\"` (`blend_radius_mm`: 1.5–3.5) when smooth organic SDF seam blending is desired on sculpted forms.\n"
             "   - FAST PATCH: If ONLY changing/adding/removing `surface_modifier` on the existing model, emit ONLY `{\"surface_modifier\": {...}}` inside ```cad-json without re-emitting unchanged features.\n"
             "STRICT PHYSICAL & GEOMETRIC INVARIANTS (CRITICAL — VIOLATIONS CAUSE BROKEN PRINTS):\n"
             "4. SINGLE CONNECTED SOLID & ZERO FLOATING OBJECTS: Every design MUST compile to ONE physically connected solid resting on Z=0 (no floating, suspended, or mid-air disconnected parts). Every `UNION` feature MUST physically overlap its parent solid by >= 1.5 mm (or rest directly on Z=0 and merge into the main body).\n"
-            "5. SAFE `DIFFERENCE` CUTS: Never place a `DIFFERENCE` cut that slices completely through a solid and detaches a floating piece, or accidentally punches into an adjacent feature.\n"
-            "6. STRICT FAITHFULNESS: Build ONLY what the user requested. Never invent spurious/unrequested props, decorative cutouts, floating rings/arches, or leave stale disconnected features behind when editing.\n"
-            "7. EXACT 3D PROFILE FRAME MATH: Always specify explicit `[origin, normal, x_dir]` (with `x_dir` orthogonal to `normal`) on tilted or non-horizontal profiles. In every profile plane: `x_radius` (or `width`) lies along `x_dir`, and `y_radius` (or `height`) lies along `y_dir = normal x x_dir`. Keep `x_dir` sign-consistent across all stations of a `LOFT` to prevent twisting or ballooning.\n"
-            "8. OPERATION SEMANTICS: `mirror_y: true` mirrors across Y=0 (`y -> -y`) — ONLY enable it for symmetric left/right pairs, NEVER for single-sided or asymmetric features. `REVOLVE` revolves around `revolve_axis` passing through `prof.origin`. `PLANE_CUT` subtracts the half-space below `cut_offset` along `cut_plane` (`XY`: Z < cut_offset, `XZ`: Y < cut_offset, `YZ`: X < cut_offset).\n"
-            "9. Build volume: 256x256x256 mm, resting flat on Z=0, minimum wall/strut >= 1.2 mm.\n"
+            "5. SEAMLESS JUNCTIONS — ZERO EXPOSED END-CAP SHELVES: Every `LOFT` terminates in flat planar end-caps. Whenever a `UNION` loft attaches to a parent body (limb-to-torso, plate-to-chest, handle-to-body, neck-to-head), its root/junction station MUST be tapered smaller and tucked completely INSIDE the parent solid's cross-section at that coordinate so ZERO flat planar shelf protrudes outside the parent wall (verify `|center_y| + y_radius < parent_y_radius` and same for X at the junction Z). Use `fillet_mm` on extruded/lofted plates or bosses to avoid raw 90° flat ledges.\n"
+            "6. SAFE `DIFFERENCE` CUTS: Never place a `DIFFERENCE` cut that slices completely through a solid and detaches a floating piece, or accidentally punches into an adjacent feature.\n"
+            "7. STRICT FAITHFULNESS: Build ONLY what the user requested. Never invent spurious/unrequested props, decorative cutouts, floating rings/arches, or leave stale disconnected features behind when editing.\n"
+            "8. EXACT 3D PROFILE FRAME MATH: Always specify explicit `[origin, normal, x_dir]` (with `x_dir` orthogonal to `normal`) on tilted or non-horizontal profiles. In every profile plane: `x_radius` (or `width`) lies along `x_dir`, and `y_radius` (or `height`) lies along `y_dir = normal x x_dir`. Keep `x_dir` sign-consistent across all stations of a `LOFT` to prevent twisting or ballooning.\n"
+            "9. OPERATION SEMANTICS: `mirror_y: true` mirrors across Y=0 (`y -> -y`) — ONLY enable it for symmetric left/right pairs, NEVER for single-sided or asymmetric features. `REVOLVE` revolves around `revolve_axis` passing through `prof.origin`. `PLANE_CUT` subtracts the half-space below `cut_offset` along `cut_plane` (`XY`: Z < cut_offset, `XZ`: Y < cut_offset, `YZ`: X < cut_offset).\n"
+            "10. Build volume: 256x256x256 mm, resting flat on Z=0, minimum wall/strut >= 1.2 mm.\n"
         )
         sections = [preamble]
         sections.append(
@@ -895,7 +897,7 @@ def _build_interactive_agy_prompt(user_msg: str, mode: str, is_first_turn: bool)
     parts.append(
         resumed_reminder +
         "Include a ```cad-json block ONLY if creating or modifying the 3D model. "
-        "Keep every feature physically connected with >=1.5mm overlap, zero floating/suspended parts, zero unrequested objects, explicit normal/x_dir frames, and safe DIFFERENCE cuts.)"
+        "Keep every feature physically connected with >=1.5mm overlap, taper & tuck UNION loft root caps fully inside the parent solid (zero exposed flat junction shelves), zero floating/suspended parts, zero unrequested objects, explicit normal/x_dir frames, and safe DIFFERENCE cuts.)"
     )
     return "\n\n".join(parts)
 
@@ -1148,6 +1150,7 @@ def _serialize_stage1_for_debug(stage1: Stage1Result) -> Dict[str, Any]:
         "empty_cuts": list(br.get("empty_cuts") or []),
         "severing_cuts": list(br.get("severing_cuts") or []),
         "skipped_features": list(br.get("skipped_features") or []),
+        "exposed_junction_shelves": list(br.get("exposed_junction_shelves") or []),
         "total_compile_ms": br.get("total_compile_ms"),
     }
 
@@ -1398,6 +1401,8 @@ def chat_stream(req: ChatRequest):
         if candidate_kind is not None:
             max_attempts = MAX_VERIFY_RETRIES + 1
             last_candidate: Optional[Dict[str, Any]] = None
+            best_candidate: Optional[Dict[str, Any]] = None
+            best_rank: Optional[tuple] = None
             last_issues: List[str] = []
             last_fix_instructions = ""
 
@@ -1632,8 +1637,17 @@ def chat_stream(req: ChatRequest):
                     })
                     break
 
-                # Verification failed on this attempt
-                state.pending_candidate = candidate
+                # Verification failed on this attempt — preserve the BEST candidate across attempts
+                cand_rank = (
+                    1 if stage1.passed else 0,
+                    -len(stage1.issues),
+                    int(stage2.visual_score or 0),
+                    -len(all_issues),
+                )
+                if best_rank is None or cand_rank > best_rank:
+                    best_rank = cand_rank
+                    best_candidate = candidate
+                state.pending_candidate = best_candidate or candidate
                 if attempt < MAX_VERIFY_RETRIES:
                     yield sse({
                         "type": "verification_result",

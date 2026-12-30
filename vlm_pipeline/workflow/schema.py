@@ -69,11 +69,12 @@ class ComponentInstance(BaseModel):
 
 
 class SurfaceModifier(BaseModel):
-    """Shape-agnostic procedural surface/cellular lattice modifier applied to any compiled solid."""
-    pattern: Literal["none", "voronoi", "gyroid", "schwarz_p", "diamond"] = Field(
+    """Shape-agnostic procedural surface/cellular lattice or organic SDF smooth-blend modifier."""
+    pattern: Literal["none", "smooth", "voronoi", "gyroid", "schwarz_p", "diamond"] = Field(
         default="none",
-        description="Procedural surface lattice/skin pattern"
+        description="Procedural surface modifier ('smooth' for seamless organic SDF fillet/blending, or cellular lattice)"
     )
+    blend_radius_mm: float = Field(default=2.0, ge=0.5, le=10.0, description="SDF crease/junction blend radius in mm when pattern='smooth'")
     cell_size_mm: float = Field(default=9.0, ge=3.0, le=40.0, description="Average Voronoi cell spacing or lattice period in mm")
     strut_thickness_mm: float = Field(default=2.5, ge=1.2, le=10.0, description="Printable strut/rib thickness in mm (>= 1.2mm for 0.4mm nozzle)")
     shell_thickness_mm: float = Field(default=3.0, ge=1.2, le=15.0, description="Hollow shell wall thickness in mm")
@@ -153,6 +154,7 @@ class GenerativeFeature(BaseModel):
     )
     ruled: bool = Field(default=False, description="Use straight ruled transitions between LOFT stations instead of smooth B-spline")
     mirror_y: bool = Field(default=False, description="Mirror this feature symmetrically across the XZ plane (y -> -y) for paired limbs/ears/wings")
+    fillet_mm: float = Field(default=0.0, ge=0.0, le=20.0, description="Optional edge fillet radius in mm applied to this feature's sharp edges before boolean union")
     path_points: List[List[float]] = Field(default_factory=list, description="3D trajectory path for SWEEP [[x, y, z], ...]")
     revolve_axis: Literal["X", "Y", "Z"] = "Z"
     revolve_angle_deg: float = 360.0

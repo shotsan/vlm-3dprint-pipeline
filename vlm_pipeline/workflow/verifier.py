@@ -372,6 +372,24 @@ class CADVerifier:
                 + ", ".join(build_report["skipped_features"])
             )
 
+        # Exposed flat planar end-cap shelves where a UNION LOFT protrudes past its parent solid's boundary
+        shelves = build_report.get("exposed_junction_shelves") or []
+        for sh in shelves:
+            fid = sh.get("feature_id", "unknown")
+            exp_area = float(sh.get("exposed_area_mm2") or 0.0)
+            exp_pct = float(sh.get("exposed_pct") or 0.0)
+            ctr = sh.get("center_mm") or [0, 0, 0]
+            is_ruled = bool(sh.get("ruled", False))
+            msg = (
+                f"Exposed flat junction shelf on '{fid}' at ({ctr[0]}, {ctr[1]}, {ctr[2]}) mm: "
+                f"{exp_area:.1f} mm² ({exp_pct:.0f}% of end-cap) sticks out past parent body — "
+                f"taper and tuck the terminal station profile fully inside the parent solid (or widen parent at this Z)."
+            )
+            if (not is_ruled) and exp_area >= 25.0 and exp_pct >= 12.0:
+                issues.append(msg)
+            else:
+                warnings.append(msg)
+
         tri_count = int(len(tris))
         ov_faces = int(audit.overhang_faces_exceeding_threshold or 0)
         ov_pct = round((ov_faces / tri_count) * 100.0, 1) if tri_count > 0 else 0.0
@@ -661,10 +679,11 @@ class CADVerifier:
             f"[Verified Defects Found]:\n{issue_lines}\n"
             f"{fix_block}\n"
             f"[Stage 1 Telemetry]:\n{stage1.to_summary_text()}\n\n"
-            "Fix EVERY defect above cleanly:\n"
+            "Fix EVERY defect above cleanly using SURGICAL INCREMENTAL EDITS to your previous working features:\n"
+            "- KEEP all features that already compiled cleanly and stayed grounded on Z=0 — do NOT discard the whole body or rewrite from scratch unless the whole mesh was empty/corrupted.\n"
             "- Ensure ONE single physically connected watertight solid resting flat on Z=0.\n"
-            "- Remove any spurious/unrequested/floating objects, or extend overlapping junctions by >= 1.5 mm.\n"
-            "- Fix any DIFFERENCE cut that severed the solid or punched into the wrong body.\n"
-            "- Keep all profile [origin, normal, x_dir] frames explicit and sign-consistent.\n"
+            "- Taper and tuck any flagged exposed LOFT end-cap station completely inside its parent solid (with >= 1.5 mm overlap).\n"
+            "- Fix any DIFFERENCE cut that severed the solid or punched into the wrong body (keep cuts shallow, 1–2 mm).\n"
+            "- Keep all profile [origin, normal, x_dir] frames explicit and sign-consistent; keep feature count lean (<= 20 features).\n"
             "Write a 1-sentence summary of the fix AND emit the complete corrected JSON inside ONE fenced ```cad-json block."
         )

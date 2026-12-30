@@ -221,6 +221,48 @@ def apply_surface_modifier(stl_path: Path, modifier: Any) -> Dict[str, Any]:
     nx, ny, nz = inside.shape
     zs = gmin[2] + np.arange(nz) * pitch
 
+    # Pure organic SDF smooth-blend mode: rounds sharp 90-deg boolean creases while preserving flat Z=0 base
+    if pattern == "smooth":
+        blend_radius = float(getattr(modifier, "blend_radius_mm", 2.0))
+        sigma_vox = max(0.6, min(blend_radius / max(pitch, 0.1), 2.5))
+        smoothed = gaussian_filter(sdf, sigma=sigma_vox)
+        # Keep the bottom contact plane flat at Z = bmin[2] while smoothing the crease cleanly
+        z_floor = (bmin[2] + 0.17 * pitch - zs[None, None, :]).astype(np.float32)
+        final_sdf = gaussian_filter(np.maximum(smoothed, z_floor), sigma=0.45)
+        # Prevent micro-sliver triangles (<1e-3 * pitch) near exact-zero grid nodes
+        eps = float(max(pitch * 1e-2, 1e-3))
+        final_sdf = np.where(np.abs(final_sdf) < eps, np.where(final_sdf >= 0.0, eps, -eps), final_sdf)
+
+        final_sdf[0, :, :] = 5.0
+        final_sdf[-1, :, :] = 5.0
+        final_sdf[:, 0, :] = 5.0
+        final_sdf[:, -1, :] = 5.0
+        final_sdf[:, :, 0] = 5.0
+        final_sdf[:, :, -1] = 5.0
+
+        labeled, n_comp = label(final_sdf <= 0.0)
+        removed_islands = 0
+        if n_comp > 1:
+            counts = np.bincount(labeled.ravel())
+            counts[0] = 0
+            main_lbl = int(np.argmax(counts))
+            drop_mask = (labeled > 0) & (labeled != main_lbl)
+            final_sdf[drop_mask] = np.abs(final_sdf[drop_mask]) + pitch
+            removed_islands = n_comp - 1
+
+        verts, faces, _, _ = measure.marching_cubes(final_sdf, level=0.0, spacing=(pitch, pitch, pitch))
+        verts = verts + gmin
+        verts[:, 2] -= float(verts[:, 2].min()) - float(bmin[2])
+        _write_binary_stl(stl_path, verts, faces)
+        return {
+            "applied": True,
+            "pattern": "smooth",
+            "blend_radius_mm": blend_radius,
+            "vertices": len(verts),
+            "triangles": len(faces),
+            "removed_islands": removed_islands,
+        }
+
     # General morphological thin-feature preservation (keeps thin regions solid on ANY shape)
     if preserve_thin > 0.0:
         thick_core = d_in >= preserve_thin

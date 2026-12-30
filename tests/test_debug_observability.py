@@ -133,3 +133,193 @@ def test_stage2_hard_visual_score_and_silhouette_gate():
     assert passing.passed is True
     assert passing.visual_score == 8
     assert passing.silhouette_match == "good"
+
+
+def test_stage1_catches_exposed_junction_shelf_and_passes_when_tucked(tmp_path: Path):
+    from vlm_pipeline.workflow.compiler import AssemblyCompiler
+
+    # Bad junction: limb top cap at Z=40 reaches Y=18mm while torso at Z=40 only reaches Y=12mm -> exposed flat shelf!
+    bad_plan = GenerativeCADPlan(
+        part_name="exposed_shelf_test",
+        description="Limb protrudes past waist leaving exposed flat horizontal shelf.",
+        features=[
+            GenerativeFeature(
+                feature_id="torso",
+                operation="LOFT",
+                boolean="BASE",
+                ruled=False,
+                profiles=[
+                    SketchProfile(origin=[0, 0, 25], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="ellipse", parameters={"x_radius": 10.0, "y_radius": 12.0}),
+                    SketchProfile(origin=[0, 0, 55], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="ellipse", parameters={"x_radius": 10.0, "y_radius": 12.0}),
+                ],
+            ),
+            GenerativeFeature(
+                feature_id="protruding_thigh",
+                operation="LOFT",
+                boolean="UNION",
+                ruled=False,
+                profiles=[
+                    SketchProfile(origin=[0, 10, 0], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="ellipse", parameters={"x_radius": 8.0, "y_radius": 8.0}),
+                    SketchProfile(origin=[0, 10, 40], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="ellipse", parameters={"x_radius": 8.0, "y_radius": 8.0}),
+                ],
+            ),
+        ],
+    )
+    out_bad = AssemblyCompiler.compile_to_cad(bad_plan, tmp_path / "bad")
+    s1_bad = CADVerifier.run_stage1(out_bad["stl"], build_report=out_bad["build_report"])
+    assert len(out_bad["build_report"]["exposed_junction_shelves"]) >= 1
+    assert s1_bad.passed is False
+    assert any("protruding_thigh" in iss and "shelf" in iss.lower() for iss in s1_bad.issues)
+
+    # Fixed junction: extra tapered root station tucked completely inside torso (Y=5 +/- 5 -> [0, 10] < 12mm)
+    good_plan = GenerativeCADPlan(
+        part_name="tucked_junction_test",
+        description="Limb root tapered and tucked cleanly inside torso.",
+        features=[
+            GenerativeFeature(
+                feature_id="torso",
+                operation="LOFT",
+                boolean="BASE",
+                ruled=False,
+                profiles=[
+                    SketchProfile(origin=[0, 0, 25], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="ellipse", parameters={"x_radius": 10.0, "y_radius": 12.0}),
+                    SketchProfile(origin=[0, 0, 55], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="ellipse", parameters={"x_radius": 10.0, "y_radius": 12.0}),
+                ],
+            ),
+            GenerativeFeature(
+                feature_id="tucked_thigh",
+                operation="LOFT",
+                boolean="UNION",
+                ruled=False,
+                profiles=[
+                    SketchProfile(origin=[0, 10, 0], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="ellipse", parameters={"x_radius": 8.0, "y_radius": 8.0}),
+                    SketchProfile(origin=[0, 8.5, 28], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="ellipse", parameters={"x_radius": 7.5, "y_radius": 7.5}),
+                    SketchProfile(origin=[0, 4.0, 40], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="ellipse", parameters={"x_radius": 5.0, "y_radius": 5.0}),
+                ],
+            ),
+        ],
+    )
+    out_good = AssemblyCompiler.compile_to_cad(good_plan, tmp_path / "good")
+    s1_good = CADVerifier.run_stage1(out_good["stl"], build_report=out_good["build_report"])
+    assert len(out_good["build_report"]["exposed_junction_shelves"]) == 0
+    assert s1_good.passed is True
+
+
+def test_surface_modifier_smooth_blend_watertight(tmp_path: Path):
+    from vlm_pipeline.workflow.compiler import AssemblyCompiler
+    from vlm_pipeline.workflow.schema import SurfaceModifier
+
+    plan = GenerativeCADPlan(
+        part_name="smooth_blended_part",
+        description="Two joined solids smoothed via SDF blend.",
+        features=[
+            GenerativeFeature(
+                feature_id="base_body",
+                operation="LOFT",
+                boolean="BASE",
+                ruled=True,
+                fillet_mm=1.0,
+                profiles=[
+                    SketchProfile(origin=[0, 0, 0], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="rounded_rect", parameters={"width": 30, "height": 20, "corner_radius": 3.0}),
+                    SketchProfile(origin=[0, 0, 20], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="rounded_rect", parameters={"width": 30, "height": 20, "corner_radius": 3.0}),
+                ],
+            ),
+            GenerativeFeature(
+                feature_id="top_boss",
+                operation="LOFT",
+                boolean="UNION",
+                ruled=True,
+                profiles=[
+                    SketchProfile(origin=[0, 0, 16], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="circle", parameters={"radius": 7.0}),
+                    SketchProfile(origin=[0, 0, 32], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="circle", parameters={"radius": 7.0}),
+                ],
+            ),
+        ],
+        surface_modifier=SurfaceModifier(pattern="smooth", blend_radius_mm=2.0, resolution=100),
+    )
+    out = AssemblyCompiler.compile_to_cad(plan, tmp_path / "smooth")
+    s1 = CADVerifier.run_stage1(out["stl"], build_report=out["build_report"])
+    assert s1.passed is True
+    assert s1.audit is not None and s1.audit.is_watertight is True
+    assert s1.audit.connected_shells == 1
+
+
+def test_tilted_mirror_y_loft_preserves_positive_volume_and_watertight(tmp_path: Path):
+    from vlm_pipeline.workflow.compiler import AssemblyCompiler
+
+    plan = GenerativeCADPlan(
+        part_name="tilted_mirrored_arms",
+        description="Torso with tilted symmetric mirrored limbs.",
+        features=[
+            GenerativeFeature(
+                feature_id="torso",
+                operation="LOFT",
+                boolean="BASE",
+                ruled=False,
+                profiles=[
+                    SketchProfile(origin=[0, 0, 0], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="ellipse", parameters={"x_radius": 14.0, "y_radius": 18.0}),
+                    SketchProfile(origin=[0, 0, 60], normal=[0, 0, 1], x_dir=[1, 0, 0], shape="ellipse", parameters={"x_radius": 14.0, "y_radius": 18.0}),
+                ],
+            ),
+            GenerativeFeature(
+                feature_id="tilted_arm",
+                operation="LOFT",
+                boolean="UNION",
+                ruled=False,
+                mirror_y=True,
+                profiles=[
+                    SketchProfile(origin=[0, 12, 48], normal=[0.1, 0.35, -0.93], x_dir=[1, 0, 0], shape="ellipse", parameters={"x_radius": 5.0, "y_radius": 4.0}),
+                    SketchProfile(origin=[2, 22, 24], normal=[0.1, 0.25, -0.96], x_dir=[1, 0, 0], shape="ellipse", parameters={"x_radius": 4.5, "y_radius": 3.8}),
+                    SketchProfile(origin=[4, 24, 8], normal=[0.0, 0.0, -1.0], x_dir=[1, 0, 0], shape="ellipse", parameters={"x_radius": 3.5, "y_radius": 3.0}),
+                ],
+            ),
+        ],
+    )
+    out = AssemblyCompiler.compile_to_cad(plan, tmp_path / "mirrored")
+    trace = out["build_report"]["feature_trace"]
+    arm_orig = [t for t in trace if t["feature_id"] == "tilted_arm"][0]
+    arm_mir = [t for t in trace if t["feature_id"] == "tilted_arm_mirror"][0]
+    assert arm_orig["volume_delta_mm3"] > 500
+    assert abs(arm_orig["volume_delta_mm3"] - arm_mir["volume_delta_mm3"]) < 10.0
+    s1 = CADVerifier.run_stage1(out["stl"], build_report=out["build_report"])
+    assert s1.audit is not None
+    assert s1.audit.is_watertight is True
+    assert s1.audit.non_manifold_edges == 0
+    assert s1.audit.connected_shells == 1
+
+
+def test_bspline_loft_overshoot_auto_stabilizes_to_ruled(tmp_path: Path):
+    """Smooth loft with sharp bend + tightly-spaced wrist stations must not balloon via Runge ringing."""
+    from vlm_pipeline.workflow.compiler import AssemblyCompiler
+
+    plan = GenerativeCADPlan(
+        part_name="bent_arm_runge_guard",
+        description="Sharply bent 9-station arm loft that previously triggered OCCT B-spline overshoot.",
+        features=[
+            GenerativeFeature(
+                feature_id="arm",
+                operation="LOFT",
+                boolean="BASE",
+                ruled=False,
+                profiles=[
+                    SketchProfile(origin=[0.5, 11.0, 125.0], normal=[0.0, 0.94, -0.341], x_dir=[1.0, 0.0, 0.0], shape="rounded_rect", parameters={"width": 8.0, "height": 7.2, "corner_radius": 2.5}),
+                    SketchProfile(origin=[0.2, 21.5, 122.0], normal=[0.0, 0.643, -0.766], x_dir=[1.0, 0.0, 0.0], shape="rounded_rect", parameters={"width": 10.6, "height": 9.8, "corner_radius": 3.4}),
+                    SketchProfile(origin=[-0.5, 25.0, 110.5], normal=[0.0, 0.242, -0.97], x_dir=[1.0, 0.0, 0.0], shape="rounded_rect", parameters={"width": 10.2, "height": 9.2, "corner_radius": 3.2}),
+                    SketchProfile(origin=[-1.0, 26.8, 99.0], normal=[0.14, 0.07, -0.988], x_dir=[0.99, -0.01, 0.14], shape="rounded_rect", parameters={"width": 8.8, "height": 8.0, "corner_radius": 2.8}),
+                    SketchProfile(origin=[1.8, 27.6, 89.0], normal=[0.24, 0.02, -0.971], x_dir=[0.971, -0.005, 0.24], shape="rounded_rect", parameters={"width": 11.6, "height": 9.6, "corner_radius": 2.6}),
+                    SketchProfile(origin=[4.2, 27.2, 79.5], normal=[0.24, -0.06, -0.969], x_dir=[0.971, 0.015, 0.24], shape="rounded_rect", parameters={"width": 7.6, "height": 6.4, "corner_radius": 2.0}),
+                    SketchProfile(origin=[5.4, 26.8, 74.8], normal=[0.24, -0.06, -0.969], x_dir=[0.971, 0.015, 0.24], shape="rounded_rect", parameters={"width": 10.2, "height": 8.2, "corner_radius": 2.0}),
+                    SketchProfile(origin=[6.2, 26.5, 71.2], normal=[0.24, -0.06, -0.969], x_dir=[0.971, 0.015, 0.24], shape="rounded_rect", parameters={"width": 8.8, "height": 7.0, "corner_radius": 1.8}),
+                    SketchProfile(origin=[6.6, 26.4, 69.5], normal=[0.24, -0.06, -0.969], x_dir=[0.971, 0.015, 0.24], shape="rounded_rect", parameters={"width": 5.0, "height": 4.0, "corner_radius": 1.2}),
+                ],
+            ),
+        ],
+    )
+    out = AssemblyCompiler.compile_to_cad(plan, tmp_path / "arm_guard")
+    s1 = CADVerifier.run_stage1(out["stl"], build_report=out["build_report"])
+    assert s1.audit is not None
+    assert s1.audit.is_watertight is True
+    assert s1.audit.non_manifold_edges == 0
+    # X span must stay tightly bounded (~16 mm), NOT balloon to 53 mm via B-spline overshoot
+    assert s1.bbox_mm["max_x"] - s1.bbox_mm["min_x"] < 20.0
+    assert s1.bbox_mm["min_y"] > 5.0
